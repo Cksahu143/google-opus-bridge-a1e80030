@@ -27,8 +27,24 @@ import { rm } from "node:fs/promises";
 import express from "express";
 import { chromium } from "playwright-core";
 
+import { timingSafeEqual } from "node:crypto";
+
 const app = express();
 app.use(express.json());
+
+// Every /connect/* route must present the shared secret. /health stays open.
+// Set via LOGIN_SERVICE_SHARED_SECRET; the Supabase edge function sends it in
+// the X-Login-Service-Secret header.
+function requireSharedSecret(req, res, next) {
+  const expected = process.env.LOGIN_SERVICE_SHARED_SECRET ?? "";
+  const given = String(req.get("X-Login-Service-Secret") ?? "");
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  const ok = expected.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+  if (!ok) return res.status(401).json({ error: "unauthorized" });
+  next();
+}
+app.use("/connect", requireSharedSecret);
 
 const {
   SUPABASE_URL,
@@ -98,7 +114,8 @@ app.post("/connect/start", async (req, res) => {
   }
   if (activeSession) {
     return res.status(409).json({
-      error: "a login is already in progress— try again once it finishes (single-session MVP limitation)",
+      error:
+        "a login is already in progress— try again once it finishes (single-session MVP limitation)",
     });
   }
 
@@ -107,9 +124,7 @@ app.post("/connect/start", async (req, res) => {
 
   try {
     // 1. Virtual display
-    procs.push(
-      spawnTracked("Xvfb", [DISPLAY, "-screen", "0", "1280x800x24", "-nolisten", "tcp"]),
-    );
+    procs.push(spawnTracked("Xvfb", [DISPLAY, "-screen", "0", "1280x800x24", "-nolisten", "tcp"]));
     await new Promise((r) => setTimeout(r, 1000)); // let Xvfb come up
 
     // 2. Chrome, on that display, with remote debugging enabled so we can
@@ -135,12 +150,15 @@ app.post("/connect/start", async (req, res) => {
     // 3. VNC server exposing the display
     procs.push(
       spawnTracked("x11vnc", [
-        "-display", DISPLAY,
-        "-rfbport", VNC_PORT,
+        "-display",
+        DISPLAY,
+        "-rfbport",
+        VNC_PORT,
         "-forever",
         "-shared",
-        "-nopw",
         "-quiet",
+        "-passwd",
+        LOGIN_SERVICE_SHARED_SECRET,
       ]),
     );
     await new Promise((r) => setTimeout(r, 500));
@@ -150,11 +168,7 @@ app.post("/connect/start", async (req, res) => {
     //    directory — CONFIRM that path matches the actual noVNC package
     //    install location on whatever base image is used).
     procs.push(
-      spawnTracked("websockify", [
-        "--web=/usr/share/novnc",
-        NOVNC_PORT,
-        `localhost:${VNC_PORT}`,
-      ]),
+      spawnTracked("websockify", ["--web=/usr/share/novnc", NOVNC_PORT, `localhost:${VNC_PORT}`]),
     );
     await new Promise((r) => setTimeout(r, 500));
 
@@ -205,18 +219,15 @@ app.post("/connect/complete", async (req, res) => {
 
     const cookieJson = JSON.stringify(cookies);
 
-    const connectResponse = await fetch(
-      `${SUPABASE_URL}/functions/v1/notebooklm-connect`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-          "X-Login-Service-Secret": LOGIN_SERVICE_SHARED_SECRET,
-        },
-        body: JSON.stringify({ userId, sessionId, cookieJson }),
+    const connectResponse = await fetch(`${SUPABASE_URL}/functions/v1/notebooklm-connect`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        "X-Login-Service-Secret": LOGIN_SERVICE_SHARED_SECRET,
       },
-    );
+      body: JSON.stringify({ userId, sessionId, cookieJson }),
+    });
 
     if (!connectResponse.ok) {
       const text = await connectResponse.text();
@@ -250,7 +261,9 @@ app.post("/connect/cancel", async (req, res) => {
   res.json({ ok: true });
 });
 
-app.get("/health", (_req, res) => res.json({ ok: true, activeSession: activeSession?.sessionId ?? null }));
+app.get("/health", (_req, res) =>
+  res.json({ ok: true, activeSession: activeSession?.sessionId ?? null }),
+);
 
 app.listen(Number(PORT), () => {
   console.log(`notebooklm-login-service (self-hosted noVNC mode) listening on :${PORT}`);
