@@ -13,8 +13,10 @@ export interface GoogleNotebookSummary {
 }
 
 const FUNCTIONS_URL =
-  (import.meta.env["VITE_SUPABASE_FUNCTIONS_URL"] as string | undefined) ??
-  `${(import.meta.env["VITE_SUPABASE_URL"] as string | undefined) ?? ""}/functions/v1`;
+  (import.meta.env["VITE_SUPABASE_FUNCTIONS_URL"] as string | undefined) ||
+  (import.meta.env["VITE_SUPABASE_URL"]
+    ? `${import.meta.env["VITE_SUPABASE_URL"]}/functions/v1`
+    : "https://bjamfhlopmawtnzwwicu.supabase.co/functions/v1");
 
 const PROXY = `${FUNCTIONS_URL}/notebooklm-proxy`;
 
