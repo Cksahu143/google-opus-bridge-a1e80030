@@ -25,6 +25,7 @@ import musicAdapter from "@/integrations/google/music/index";
 import notebooklmAdapter from "@/integrations/google/notebooklm/index";
 import notebooklmNativeAdapter from "@/integrations/google/notebooklm-native/index";
 import notebooklmSteelAdapter from "@/integrations/google/notebooklm-steel/index";
+import notebooklmDevboxAdapter from "@/integrations/google/notebooklm-devbox/index";
 import notebookEnterpriseAdapter from "@/integrations/google/notebook-enterprise/index";
 import sheetsAdapter from "@/integrations/google/sheets/index";
 import slidesAdapter from "@/integrations/google/slides/index";
@@ -61,6 +62,7 @@ export const ADAPTERS: GoogleAdapter[] = [
   notebooklmNativeAdapter,
   notebooklmSteelAdapter,
   notebookEnterpriseAdapter,
+  notebooklmDevboxAdapter,
   cloudAiAdapter,
   cloudDataAdapter,
   githubAdapter,
