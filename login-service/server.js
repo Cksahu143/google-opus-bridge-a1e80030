@@ -137,6 +137,7 @@ app.post("/connect/start", async (req, res) => {
           `--remote-debugging-port=${CDP_PORT}`,
           "--remote-debugging-address=127.0.0.1",
           "--no-first-run",
+          "--no-sandbox",
           "--no-default-browser-check",
           "--start-maximized",
           "--user-data-dir=/tmp/nblm-chrome-profile",
