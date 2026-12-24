@@ -11,8 +11,10 @@ const USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/userinfo";
 export const OAUTH_CALLBACK_PATH = "/api/public/google/callback";
 
 export function googleOAuthConfig() {
-  const clientId = process.env["GOOGLE_CLIENT_ID"];
-  const clientSecret = process.env["GOOGLE_CLIENT_SECRET"];
+  // Lovable secrets are stored as GOOGLE_OAUTH_CLIENT_ID / _SECRET; the older
+  // GOOGLE_CLIENT_ID / _SECRET names are still accepted as a fallback.
+  const clientId = process.env["GOOGLE_OAUTH_CLIENT_ID"] || process.env["GOOGLE_CLIENT_ID"];
+  const clientSecret = process.env["GOOGLE_OAUTH_CLIENT_SECRET"] || process.env["GOOGLE_CLIENT_SECRET"];
   return { clientId, clientSecret, configured: Boolean(clientId && clientSecret) };
 }
 
