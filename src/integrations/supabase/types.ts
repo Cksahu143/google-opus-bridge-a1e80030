@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -27,6 +27,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           actor?: string
           capability_id: string
@@ -61,6 +62,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           context_id: string
           created_at?: string
@@ -87,7 +89,7 @@ export type Database = {
           kind: string
           model: string
           operation_name: string | null
-          parameters: Json
+          parameters: NonNullable<Json>
           prompt: string
           provider: string
           result: Json | null
@@ -96,6 +98,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           actor?: string
           completed_at?: string | null
@@ -105,7 +108,7 @@ export type Database = {
           kind: string
           model: string
           operation_name?: string | null
-          parameters?: Json
+          parameters?: NonNullable<Json>
           prompt: string
           provider: string
           result?: Json | null
@@ -123,7 +126,7 @@ export type Database = {
           kind?: string
           model?: string
           operation_name?: string | null
-          parameters?: Json
+          parameters?: NonNullable<Json>
           prompt?: string
           provider?: string
           result?: Json | null
@@ -149,6 +152,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           access_token_ciphertext?: string | null
           access_token_expires_at?: string | null
@@ -192,6 +196,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cached_text?: string | null
           char_count?: number
@@ -236,6 +241,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -268,6 +274,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           browserql_url?: string | null
           created_at?: string
@@ -301,6 +308,7 @@ export type Database = {
           user_id: string
           vault_secret_name: string
         }
+        ComputedFields: never
         Insert: {
           connected_at?: string
           disconnected_at?: string | null
@@ -327,6 +335,7 @@ export type Database = {
           state: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           code_verifier: string
           created_at?: string
@@ -348,7 +357,7 @@ export type Database = {
           actor: string
           capability: string
           created_at: string
-          details: Json
+          details: NonNullable<Json>
           duration_ms: number | null
           error_message: string | null
           id: string
@@ -357,11 +366,12 @@ export type Database = {
           success: boolean
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           actor?: string
           capability: string
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           duration_ms?: number | null
           error_message?: string | null
           id?: string
@@ -374,7 +384,7 @@ export type Database = {
           actor?: string
           capability?: string
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           duration_ms?: number | null
           error_message?: string | null
           id?: string
@@ -394,6 +404,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           checked_at?: string
           detail?: string | null
@@ -422,6 +433,7 @@ export type Database = {
           user_id: string
           websocket_url: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           current_url?: string | null
@@ -450,10 +462,11 @@ export type Database = {
           name: string
           result: Json | null
           status: string
-          steps: Json
+          steps: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error_message?: string | null
@@ -461,7 +474,7 @@ export type Database = {
           name: string
           result?: Json | null
           status?: string
-          steps?: Json
+          steps?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
@@ -472,7 +485,7 @@ export type Database = {
           name?: string
           result?: Json | null
           status?: string
-          steps?: Json
+          steps?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
