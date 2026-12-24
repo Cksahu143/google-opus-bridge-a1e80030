@@ -31,7 +31,7 @@ export const disconnectGoogle = createServerFn({ method: "POST" })
 
 export const runNexusCapability = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z.object({ capabilityId: z.string().min(1), input: z.unknown().optional() }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -114,7 +114,7 @@ interface NotebookDetail {
 
 export const getNotebook = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ notebookId: z.string().min(1) }).parse(input))
+  .validator((input: unknown) => z.object({ notebookId: z.string().min(1) }).parse(input))
   .handler(async ({ data, context }) => {
     const { runCapability } = await import("./router.server");
     try {

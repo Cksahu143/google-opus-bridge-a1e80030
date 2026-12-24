@@ -19,6 +19,6 @@ export default defineConfig({
     // TanStack Start must run before the React plugin.
     viteReact(),
     // Nitro provides the Vercel-compatible server build for TanStack Start.
-    nitro(),
+    nitro({ output: { dir: "dist" } }),
   ],
 });

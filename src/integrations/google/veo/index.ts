@@ -10,7 +10,7 @@ import {
   requireGeminiKey,
   type GeminiOperation,
 } from "@/lib/nexus/gemini.server";
-import { createJob, getJob, publicJob, updateJob } from "@/lib/nexus/jobs.server";
+import { createJob, getJob, listJobs, publicJob, updateJob } from "@/lib/nexus/jobs.server";
 import { defineAdapter, defineCapability, type AdapterContext } from "@/lib/nexus/types";
 
 /**
@@ -246,7 +246,6 @@ export const veoAdapter = defineAdapter({
       scopes: [],
       input: z.object({ limit: z.number().int().min(1).max(50).default(10) }),
       run: async (ctx, input) => {
-        const { listJobs } = await import("@/lib/nexus/jobs.server");
         const jobs = await listJobs(ctx.userId, { kind: "video", limit: input.limit });
         return { jobs: jobs.map(publicJob) };
       },

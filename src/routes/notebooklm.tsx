@@ -24,7 +24,12 @@ async function callApi(token: string, action: string, body: Record<string, unkno
 }
 
 function idOf(value: Notebook | Source) {
-  return value.id || value.notebook_id || value.source_id || "";
+  return (
+    value.id ||
+    ("notebook_id" in value ? value.notebook_id : undefined) ||
+    ("source_id" in value ? value.source_id : undefined) ||
+    ""
+  );
 }
 
 function titleOf(value: Notebook | Source) {

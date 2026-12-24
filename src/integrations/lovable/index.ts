@@ -30,8 +30,8 @@ export const lovable = {
       return supabase.auth.signInWithOAuth({
         provider: mappedProvider,
         options: {
-          redirectTo: opts?.redirect_uri,
-          queryParams: opts?.extraParams,
+          ...(opts?.redirect_uri !== undefined ? { redirectTo: opts.redirect_uri } : {}),
+          ...(opts?.extraParams !== undefined ? { queryParams: opts.extraParams } : {}),
         },
       });
     },

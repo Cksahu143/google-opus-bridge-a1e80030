@@ -70,7 +70,7 @@ function ConnectNotebookLmPage() {
 
   async function notebooklmHealth(): Promise<BridgeHealth> {
     const headers = await authHeaders();
-    if (!headers.Authorization) throw new Error("Sign in to Google Nexus first.");
+    if (!headers["Authorization"]) throw new Error("Sign in to Google Nexus first.");
     const response = await fetch("/api/notebooklm?action=health", { headers });
     const data = (await response.json().catch(() => ({}))) as BridgeHealth & { error?: string };
     if (!response.ok || data.ok !== true) throw new Error(data.error || "NotebookLM bridge health check failed.");
@@ -82,7 +82,7 @@ function ConnectNotebookLmPage() {
       const [gateway, notebooklm] = await Promise.all([gatewayCall("health"), notebooklmHealth()]);
       setBridgeHealth(notebooklm);
       if (notebooklm.configured && notebooklm.authMode === "vault-master-token") {
-        setLoginState({ step: "connected", email: userEmail || undefined });
+        setLoginState({ step: "connected", ...(userEmail ? { email: userEmail } : {}) });
       }
       setState({ step: "ready", providers: gateway.providers });
     } catch (err) {
@@ -92,7 +92,7 @@ function ConnectNotebookLmPage() {
 
   async function gatewayCall(action: "health" | "start-login" | "stop", selectedProvider?: Provider) {
     const headers = await authHeaders(true);
-    if (!headers.Authorization) throw new Error("Sign in to Google Nexus first.");
+    if (!headers["Authorization"]) throw new Error("Sign in to Google Nexus first.");
     const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/notebooklm-browser-gateway`, {
       method: "POST",
       headers,
@@ -105,7 +105,7 @@ function ConnectNotebookLmPage() {
 
   async function loginApi(action: "start" | "complete" | "disconnect") {
     const headers = await authHeaders(true);
-    if (!headers.Authorization) throw new Error("Sign in to Google Nexus first.");
+    if (!headers["Authorization"]) throw new Error("Sign in to Google Nexus first.");
     const response = await fetch(NOTEBOOKLM_LOGIN_API, {
       method: "POST",
       headers,
@@ -142,7 +142,8 @@ function ConnectNotebookLmPage() {
     setLoginState({ step: "finishing" });
     try {
       const data = await loginApi("complete");
-      setLoginState({ step: "connected", email: data?.email || userEmail || undefined });
+      const email = typeof data?.email === "string" && data.email ? data.email : userEmail;
+      setLoginState({ step: "connected", ...(email ? { email } : {}) });
       const health = await notebooklmHealth();
       setBridgeHealth(health);
     } catch (err) {
@@ -174,8 +175,8 @@ function ConnectNotebookLmPage() {
 
   const providers = state.step === "ready" ? state.providers : undefined;
   const resultData = toolState.kind === "result" && typeof toolState.data === "object" && toolState.data !== null ? toolState.data as Record<string, unknown> : undefined;
-  const liveUrl = typeof resultData?.liveUrl === "string" ? resultData.liveUrl : undefined;
-  const activeProvider = typeof resultData?.provider === "string" ? resultData.provider : undefined;
+  const liveUrl = typeof resultData?.["liveUrl"] === "string" ? resultData["liveUrl"] : undefined;
+  const activeProvider = typeof resultData?.["provider"] === "string" ? resultData["provider"] : undefined;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-2xl flex-col gap-6 px-4 py-10 md:py-16">

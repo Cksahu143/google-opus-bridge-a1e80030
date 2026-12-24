@@ -31,7 +31,7 @@ export async function storeGoogleTokens(params: {
   const { error } = await db.rpc("vault_upsert_google_tokens", {
     p_user_id: params.userId,
     p_access_token: params.accessToken,
-    p_refresh_token: params.refreshToken ?? null,
+    ...(params.refreshToken != null ? { p_refresh_token: params.refreshToken } : {}),
     p_expires_at: params.expiresAt,
   });
 
@@ -74,19 +74,19 @@ export async function readGoogleTokens(
     return null;
   }
 
-  if (typeof payload.access_token !== "string") {
+  if (typeof payload["access_token"] !== "string") {
     return null;
   }
 
   return {
-    access_token: payload.access_token,
+    access_token: payload["access_token"],
     refresh_token:
-      typeof payload.refresh_token === "string"
-        ? payload.refresh_token
+      typeof payload["refresh_token"] === "string"
+        ? payload["refresh_token"]
         : null,
     expires_at:
-      typeof payload.expires_at === "string"
-        ? payload.expires_at
+      typeof payload["expires_at"] === "string"
+        ? payload["expires_at"]
         : null,
   };
 }
