@@ -1,22 +1,25 @@
 import { NexusError } from "./errors";
 
 /**
- * Client for the devbox NotebookLM API (~/notebook-api/server.py), which talks
- * to the user's Google account notebooks. Requires two server env vars:
- *   NOTEBOOKLM_BASE_URL     e.g. http://3.106.168.233:8790
- *   NOTEBOOKLM_SERVER_TOKEN the bearer token from ~/notebook-api/token
+ * Client for the NotebookLM devbox API, reached through the notebooklm-proxy
+ * Edge Function (the same route the Notebooks page uses, which works).
+ *
+ * The connector has no Supabase user session, so it authenticates to the proxy
+ * with a shared bridge key instead of a user JWT. Server env vars:
+ *   SUPABASE_URL          e.g. https://bjamfhlopmawtnzwwicu.supabase.co
+ *   NOTEBOOKLM_MCP_KEY    must match the NOTEBOOKLM_MCP_KEY secret on the Edge Function
  */
-function config(): { base: string; token: string } {
-  const base = process.env["NOTEBOOKLM_BASE_URL"]?.replace(/\/$/, "");
-  const token = process.env["NOTEBOOKLM_SERVER_TOKEN"];
-  if (!base || !token) {
+function config(): { base: string; key: string } {
+  const supabaseUrl = (process.env["SUPABASE_URL"] ?? process.env["VITE_SUPABASE_URL"])?.replace(/\/$/, "");
+  const key = process.env["NOTEBOOKLM_MCP_KEY"];
+  if (!supabaseUrl || !key) {
     throw new NexusError(
       "not_configured",
-      "Google account notebooks are not configured. Set NOTEBOOKLM_BASE_URL and NOTEBOOKLM_SERVER_TOKEN.",
+      "Google account notebooks are not configured. Set SUPABASE_URL and NOTEBOOKLM_MCP_KEY.",
       503,
     );
   }
-  return { base, token };
+  return { base: `${supabaseUrl}/functions/v1/notebooklm-proxy`, key };
 }
 
 export async function devbox<T = unknown>(
@@ -24,8 +27,8 @@ export async function devbox<T = unknown>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const { base, token } = config();
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const { base, key } = config();
+  const headers: Record<string, string> = { "x-bridge-key": key };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(`${base}${path}`, {
     method,

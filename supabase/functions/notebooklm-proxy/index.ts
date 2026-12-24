@@ -16,7 +16,7 @@ const supabase =
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Headers": "authorization, content-type, x-bridge-key",
   "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
 };
 
@@ -29,6 +29,11 @@ function json(body: unknown, status = 200): Response {
 
 async function requireUser(req: Request): Promise<Response | null> {
   if (!supabase) return json({ error: "Supabase server configuration is incomplete." }, 503);
+
+  // Server-to-server callers (the Claude connector) have no Supabase session;
+  // they present the shared bridge key instead.
+  const bridgeKey = Deno.env.get("NOTEBOOKLM_MCP_KEY");
+  if (bridgeKey && req.headers.get("x-bridge-key") === bridgeKey) return null;
 
   const header = req.headers.get("Authorization");
   const jwt = header?.replace(/^Bearer\s+/i, "");
