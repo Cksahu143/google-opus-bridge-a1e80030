@@ -68,7 +68,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
         "List every Google capability Google Nexus exposes (Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Contacts, Meet, Chat, Forms, Apps Script, Gemini, image/video/music generation, Flow projects, grounded notebooks). Call this first to discover capability ids and their input fields.",
       inputSchema: {
         service: z.string().optional().describe("Optional service filter, e.g. gmail, drive, calendar, video."),
-      },
+      } as z.ZodRawShape,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ service }) => {
@@ -100,7 +100,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
         service: z.string().trim().optional().describe("Optional service filter such as drive, gmail, calendar, tasks, or github."),
         mutating: z.boolean().optional().describe("If set, return only read-only or mutating capabilities."),
         limit: z.number().int().min(1).max(50).default(20).describe("Maximum number of matches."),
-      },
+      } as z.ZodRawShape,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ query, service, mutating, limit }) => {
@@ -137,7 +137,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     {
       title: "Describe a capability",
       description: "Show the full input contract, required Google scopes and docs link for one capability id.",
-      inputSchema: { capability_id: z.string().min(1).describe("Capability id, e.g. gmail.send") },
+      inputSchema: { capability_id: z.string().min(1).describe("Capability id, e.g. gmail.send") } as z.ZodRawShape,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ capability_id }) => {
@@ -167,7 +167,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
       inputSchema: {
         capability_id: z.string().min(1).describe("Capability id, e.g. drive.search"),
         input: z.record(z.unknown()).optional().describe("Capability input object."),
-      },
+      } as z.ZodRawShape,
       annotations: { readOnlyHint: false, openWorldHint: true },
     },
     async ({ capability_id, input }) => {
@@ -191,7 +191,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
           capability_id: z.string().min(1),
           input: z.record(z.unknown()).optional(),
         })).min(1).max(20).describe("Ordered capability calls to execute."),
-      },
+      } as z.ZodRawShape,
       annotations: { readOnlyHint: false, openWorldHint: true },
     },
     async ({ calls }) => {
@@ -218,7 +218,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     {
       title: "Google connection status",
       description: "Report which Google account is connected, whether its grant is healthy, and which services are ready. Use this when a call fails with a connection or permission error.",
-      inputSchema: {},
+      inputSchema: {} as z.ZodRawShape,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () => {
@@ -233,7 +233,6 @@ export async function createMcpHandler(request: Request): Promise<Response> {
   );
 
   const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
   await server.connect(transport);
