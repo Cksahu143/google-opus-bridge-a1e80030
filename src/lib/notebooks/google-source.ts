@@ -154,7 +154,7 @@ const MIME_BY_KIND: Record<ArtifactKind, string> = {
   audio: "audio/mp4",
   video: "video/mp4",
   "slide-deck": "application/pdf",
-  "mind-map": "image/png",
+  "mind-map": "application/json",
   report: "text/markdown",
   flashcards: "application/json",
   quiz: "application/json",
