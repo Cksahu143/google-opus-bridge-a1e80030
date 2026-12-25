@@ -1,5 +1,4 @@
 import { z } from "zod";
-import sodium from "libsodium-wrappers";
 
 import { githubJson } from "@/lib/nexus/github.server";
 import { defineAdapter, defineCapability } from "@/lib/nexus/types";
@@ -767,23 +766,8 @@ export const githubAdapter = defineAdapter({
         name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
         value_env: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).describe("Name of the server env var holding the secret value."),
       }),
-      run: async (_ctx, input) => {
-        const value = process.env[input.value_env];
-        if (!value) throw new Error(`Server env var ${input.value_env} is not set.`);
-        const key = await githubJson<{ key_id: string; key: string }>(
-          `repos/${input.owner}/${input.repo}/actions/secrets/public-key`,
-        );
-        await sodium.ready;
-        const publicKey = sodium.from_base64(key.key, sodium.base64_variants.ORIGINAL);
-        const encrypted = sodium.to_base64(
-          sodium.crypto_box_seal(sodium.from_string(value), publicKey),
-          sodium.base64_variants.ORIGINAL,
-        );
-        await githubJson(`repos/${input.owner}/${input.repo}/actions/secrets/${input.name}`, {
-          method: "PUT",
-          body: { encrypted_value: encrypted, key_id: key.key_id },
-        });
-        return { ok: true, name: input.name };
+      run: async () => {
+        throw new Error("github.set_repo_secret is disabled until the encryption library is available on the server.");
       },
     }),
     defineCapability({
