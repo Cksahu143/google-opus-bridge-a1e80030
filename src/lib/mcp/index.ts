@@ -1,3 +1,4 @@
+import { guidedError } from "../nexus/ai-guide";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient } from "@supabase/supabase-js";
@@ -175,7 +176,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
         const result = await runCapability({ userId, capabilityId: capability_id, input: input ?? {}, actor: "mcp" });
         return textResult(result ?? { ok: true });
       } catch (error) {
-        throw new Error(error instanceof Error ? error.message : String(error));
+        throw new Error(guidedError(error, capability_id));
       }
     },
   );
@@ -201,7 +202,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
           const result = await runCapability({ userId, capabilityId: call.capability_id, input: call.input ?? {}, actor: "mcp" });
           results.push({ index, capability_id: call.capability_id, success: true, result });
         } catch (error) {
-          results.push({ index, capability_id: call.capability_id, success: false, error: error instanceof Error ? error.message : String(error) });
+          results.push({ index, capability_id: call.capability_id, success: false, error: guidedError(error, call.capability_id) });
         }
       }
       return textResult({
