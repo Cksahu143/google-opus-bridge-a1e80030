@@ -55,7 +55,7 @@ async function proxyCall<T>(accessToken: string, method: "GET" | "POST", path: s
       Authorization: `Bearer ${accessToken}`,
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error ?? `NotebookLM request failed (${res.status}).`);

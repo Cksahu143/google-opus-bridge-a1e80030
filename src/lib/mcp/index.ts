@@ -61,7 +61,28 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     },
   );
 
-  server.registerTool(
+  // Keep the SDK's recursive Zod overload types out of this module's build path.
+  // MCP still validates each tool against the exact runtime schema below.
+  type ToolConfig = {
+    title: string;
+    description: string;
+    inputSchema: z.ZodRawShape;
+    annotations?: {
+      readOnlyHint?: boolean;
+      destructiveHint?: boolean;
+      idempotentHint?: boolean;
+      openWorldHint?: boolean;
+    };
+  };
+  type TextToolResult = ReturnType<typeof textResult>;
+  type ToolRegistrar = <Args>(
+    name: string,
+    config: ToolConfig,
+    handler: (args: Args) => TextToolResult | Promise<TextToolResult>,
+  ) => unknown;
+  const registerTool = server.registerTool.bind(server) as unknown as ToolRegistrar;
+
+  registerTool(
     "list_capabilities",
     {
       title: "List Google capabilities",
@@ -72,7 +93,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
       } as z.ZodRawShape,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ service }) => {
+    async ({ service }: { service?: string }) => {
       const visibleAdapters = ADAPTERS.filter((adapter) => !adapter.hidden);
       const visibleServices = new Set(visibleAdapters.map((adapter) => adapter.service));
       const capabilities = capabilityCatalog().filter(
@@ -90,7 +111,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     },
   );
 
-  server.registerTool(
+  registerTool(
     "search_capabilities",
     {
       title: "Search Google capabilities",
@@ -104,7 +125,12 @@ export async function createMcpHandler(request: Request): Promise<Response> {
       } as z.ZodRawShape,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ query, service, mutating, limit }) => {
+    async ({ query, service, mutating, limit }: {
+      query?: string;
+      service?: string;
+      mutating?: boolean;
+      limit: number;
+    }) => {
       const needle = query?.toLowerCase();
       const serviceNeedle = service?.toLowerCase();
       const matches = capabilityCatalog()
@@ -133,7 +159,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     },
   );
 
-  server.registerTool(
+  registerTool(
     "describe_capability",
     {
       title: "Describe a capability",
@@ -141,7 +167,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
       inputSchema: { capability_id: z.string().min(1).describe("Capability id, e.g. gmail.send") } as z.ZodRawShape,
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
-    async ({ capability_id }) => {
+    async ({ capability_id }: { capability_id: string }) => {
       const entry = findCapability(capability_id);
       if (!entry) throw new Error(`Unknown capability \"${capability_id}\". Known ids: ${capabilityCatalog().map((item) => item.id).join(", ")}`);
       return textResult({
@@ -159,7 +185,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     },
   );
 
-  server.registerTool(
+  registerTool(
     "call_capability",
     {
       title: "Call a Google capability",
@@ -171,7 +197,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
       } as z.ZodRawShape,
       annotations: { readOnlyHint: false, openWorldHint: true },
     },
-    async ({ capability_id, input }) => {
+    async ({ capability_id, input }: { capability_id: string; input?: Record<string, unknown> }) => {
       try {
         const result = await runCapability({ userId, capabilityId: capability_id, input: input ?? {}, actor: "mcp" });
         return textResult(result ?? { ok: true });
@@ -181,7 +207,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     },
   );
 
-  server.registerTool(
+  registerTool(
     "batch_call_capabilities",
     {
       title: "Run multiple Google capabilities",
@@ -195,7 +221,9 @@ export async function createMcpHandler(request: Request): Promise<Response> {
       } as z.ZodRawShape,
       annotations: { readOnlyHint: false, openWorldHint: true },
     },
-    async ({ calls }) => {
+    async ({ calls }: {
+      calls: Array<{ capability_id: string; input?: Record<string, unknown> }>;
+    }) => {
       const results: Array<{ index: number; capability_id: string; success: boolean; result?: unknown; error?: string }> = [];
       for (const [index, call] of calls.entries()) {
         try {
@@ -214,7 +242,7 @@ export async function createMcpHandler(request: Request): Promise<Response> {
     },
   );
 
-  server.registerTool(
+  registerTool(
     "connection_status",
     {
       title: "Google connection status",

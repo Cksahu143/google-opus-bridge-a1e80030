@@ -178,7 +178,12 @@ function ArtifactsPanel({ notebookId }: { notebookId: string }) {
 
   const generate = useMutation({
     mutationFn: async () =>
-      startGoogleArtifact(await accessToken(), notebookId, kind, { prompt: prompt.trim() || undefined }),
+      startGoogleArtifact(
+        await accessToken(),
+        notebookId,
+        kind,
+        prompt.trim() ? { prompt: prompt.trim() } : {},
+      ),
     onSuccess: () => {
       setError(null);
       setPrompt("");

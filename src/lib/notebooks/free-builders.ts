@@ -46,7 +46,11 @@ export function parseComicOutline(value: unknown): { title: string; panels: Comi
           .filter((d) => d && typeof d.speaker === "string" && typeof d.text === "string")
           .slice(0, 4)
       : [];
-    return { scene: panel.scene, caption: typeof panel.caption === "string" ? panel.caption : undefined, dialogue };
+    return {
+      scene: panel.scene,
+      ...(typeof panel.caption === "string" ? { caption: panel.caption } : {}),
+      dialogue,
+    };
   });
   if (panels.length === 0) throw new Error("Comic outline has no panels.");
   return { title: v.title, panels };
