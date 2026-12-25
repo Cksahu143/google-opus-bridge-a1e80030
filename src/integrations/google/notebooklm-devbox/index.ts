@@ -1,6 +1,15 @@
 import { z } from "zod";
 
 import { devbox } from "@/lib/nexus/notebooklm-devbox.server";
+import {
+  COMIC_PROMPT,
+  SITE_PROMPT,
+  buildComicHtml,
+  buildSiteHtml,
+  extractJson,
+  parseComicOutline,
+  parseSiteOutline,
+} from "@/lib/notebooks/free-builders";
 import { defineAdapter, defineCapability } from "@/lib/nexus/types";
 
 /**
@@ -8,6 +17,16 @@ import { defineAdapter, defineCapability } from "@/lib/nexus/types";
  * through the devbox API. Built-in notebook.* tools stay on Nexus and are
  * where memory.remember and memory.recall write.
  */
+/** Ask the notebook for an outline grounded in its sources and return the answer text. */
+async function askOutline(notebookId: string, question: string): Promise<unknown> {
+  const reply = (await devbox("POST", `/v1/notebooks/${encodeURIComponent(notebookId)}/chat`, { question })) as Record<string, unknown>;
+  const text = ["answer", "text", "response", "output"]
+    .map((k) => reply[k])
+    .find((v): v is string => typeof v === "string");
+  if (!text) throw new Error("Notebook chat returned no answer text.");
+  return extractJson(text);
+}
+
 export const notebooklmDevboxAdapter = defineAdapter({
   service: "notebook-google",
   label: "Google account notebooks (NotebookLM)",
@@ -128,6 +147,15 @@ export const notebooklmDevboxAdapter = defineAdapter({
         format: z.string().optional(),
         length: z.string().optional(),
         language: z.string().optional(),
+        style: z.string().optional(),
+        stylePrompt: z.string().max(1000).optional(),
+        kind: z.enum(["interactive", "note-backed"]).optional(),
+        instructions: z.string().max(4000).optional(),
+        append: z.string().max(4000).optional(),
+        quantity: z.enum(["fewer", "standard", "more"]).optional(),
+        difficulty: z.enum(["easy", "medium", "hard"]).optional(),
+        orientation: z.enum(["landscape", "portrait", "square"]).optional(),
+        detail: z.enum(["concise", "standard", "detailed"]).optional(),
         sources: z.array(z.string()).max(50).optional(),
       }),
       run: async (_ctx, input) =>
@@ -136,6 +164,15 @@ export const notebooklmDevboxAdapter = defineAdapter({
           format: input.format,
           length: input.length,
           language: input.language,
+          style: input.style,
+          style_prompt: input.stylePrompt,
+          kind: input.kind,
+          instructions: input.instructions,
+          append: input.append,
+          quantity: input.quantity,
+          difficulty: input.difficulty,
+          orientation: input.orientation,
+          detail: input.detail,
           sources: input.sources,
         }),
     }),
@@ -170,6 +207,32 @@ export const notebooklmDevboxAdapter = defineAdapter({
           "GET",
           `/v1/notebooks/${encodeURIComponent(input.notebookId)}/artifacts/${encodeURIComponent(input.artifactId)}/download?type=${input.type}`,
         ),
+    }),
+    defineCapability({
+      id: "notebook.google.make_comic",
+      title: "Make a comic from a Google notebook (free)",
+      description:
+        "Write a short comic about a Google account notebook's sources and return it as a self-contained HTML page. Uses only the notebook chat and local rendering, with no paid image API. Publish the returned html as an artifact to share it.",
+      implementation: "mcp-server",
+      scopes: [],
+      input: z.object({ notebookId: z.string().min(1) }),
+      run: async (_ctx, input) => {
+        const comic = parseComicOutline(await askOutline(input.notebookId, COMIC_PROMPT));
+        return { title: comic.title, panels: comic.panels.length, html: buildComicHtml(comic.title, comic.panels) };
+      },
+    }),
+    defineCapability({
+      id: "notebook.google.make_site",
+      title: "Make a website from a Google notebook (free)",
+      description:
+        "Write a one-page website about a Google account notebook's sources and return it as a self-contained HTML page. Uses only the notebook chat and local rendering. Publish the returned html as an artifact to share it.",
+      implementation: "mcp-server",
+      scopes: [],
+      input: z.object({ notebookId: z.string().min(1) }),
+      run: async (_ctx, input) => {
+        const site = parseSiteOutline(await askOutline(input.notebookId, SITE_PROMPT));
+        return { title: site.title, sections: site.sections.length, html: buildSiteHtml(site.title, site.sections) };
+      },
     }),
   ],
 });

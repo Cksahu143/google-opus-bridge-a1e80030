@@ -22,7 +22,15 @@ ARTIFACT_TYPES = {"audio", "video", "slide-deck", "mind-map", "report", "flashca
 ARTIFACT_OPTIONS = {
     "audio": [("format", "--format"), ("length", "--length"), ("language", "--language")],
     "slide-deck": [("format", "--format"), ("length", "--length"), ("language", "--language")],
+    "video": [("format", "--format"), ("style", "--style"), ("style_prompt", "--style-prompt"), ("language", "--language")],
+    "mind-map": [("kind", "--kind"), ("instructions", "--instructions"), ("language", "--language")],
+    "report": [("format", "--format"), ("append", "--append"), ("language", "--language")],
+    "flashcards": [("quantity", "--quantity"), ("difficulty", "--difficulty")],
+    "quiz": [("quantity", "--quantity"), ("difficulty", "--difficulty")],
+    "infographic": [("orientation", "--orientation"), ("detail", "--detail"), ("style", "--style"), ("language", "--language")],
 }
+# mind-map has no positional prompt, no --no-wait, and blocks until it finishes.
+MIND_MAP_TIMEOUT = 300
 MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 
 
@@ -53,12 +61,21 @@ def run_cli(args, session_json, timeout=55):
             data = {"cookies": data, "origins": []}
         storage.write_text(json.dumps(data), encoding="utf-8")
         os.chmod(storage, 0o600)
+        # Some CLI subcommands (e.g. download) ignore --storage and read the
+        # default profile under $HOME, so give the subprocess its own HOME with
+        # the same session written to that default location.
+        fake_home = Path(tmp) / "home"
+        profile = fake_home / ".notebooklm" / "profiles" / "default"
+        profile.mkdir(parents=True, exist_ok=True)
+        default_storage = profile / "storage_state.json"
+        default_storage.write_text(json.dumps(data), encoding="utf-8")
+        os.chmod(default_storage, 0o600)
         proc = subprocess.run(
             ["notebooklm", "--storage", str(storage), *args],
             capture_output=True,
             text=True,
             timeout=timeout,
-            env={**os.environ, "NO_COLOR": "1"},
+            env={**os.environ, "NO_COLOR": "1", "HOME": str(fake_home)},
         )
     if proc.returncode != 0:
         message = proc.stderr.strip() or proc.stdout.strip() or f"notebooklm exited {proc.returncode}"
@@ -227,10 +244,18 @@ class Handler(BaseHTTPRequestHandler):
                 prompt = str(body.get("prompt", "")).strip()[:4000]
                 if prompt.startswith("-"):
                     return self._send(400, {"error": "prompt cannot start with -"})
+                if kind == "mind-map":
+                    # The prompt steers the mind map via --instructions, not a positional argument.
+                    if prompt and not str(body.get("instructions", "")).strip():
+                        body["instructions"] = prompt
+                    prompt = ""
                 args = ["generate", kind]
                 if prompt:
                     args.append(prompt)
-                args += ["-n", parts[2], "--no-wait", "--json"]
+                args += ["-n", parts[2]]
+                if kind != "mind-map":
+                    args.append("--no-wait")
+                args.append("--json")
                 for key, flag in ARTIFACT_OPTIONS.get(kind, []):
                     value = str(body.get(key, "")).strip()
                     if value:
@@ -239,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(sources, list):
                     for source_id in sources[:50]:
                         args += ["-s", str(source_id)]
-                return self._send(200, run_cli(args, read_session(), timeout=120))
+                timeout = MIND_MAP_TIMEOUT if kind == "mind-map" else 120
+                return self._send(200, run_cli(args, read_session(), timeout=timeout))
 
             if len(parts) == 5 and parts[3] == "artifacts" and method == "GET":
                 # A wait that runs out of time means the job is still generating, not failed.
