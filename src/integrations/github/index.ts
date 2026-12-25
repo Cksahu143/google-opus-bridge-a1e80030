@@ -136,7 +136,7 @@ export const githubAdapter = defineAdapter({
       id: "github.create_or_update_file",
       title: "Create or update a file",
       description:
-        "Commit a file's content directly to a branch. To update an existing file, pass the sha from github.read_file — GitHub rejects the write without it.",
+        "Commit a file to a branch. Pass `content` to replace the whole file, or `edits` (a list of {find, replace}) to change only parts of an existing file: each `find` must appear exactly once in the current file, and the rest of the file is left as is. For a whole-file write to an existing file, pass the sha from github.read_file.",
       implementation: "google-rest-api",
       scopes: [],
       mutating: true,
@@ -144,21 +144,57 @@ export const githubAdapter = defineAdapter({
         owner: z.string().min(1),
         repo: z.string().min(1),
         path: z.string().min(1),
-        content: z.string(),
+        content: z.string().optional().describe("Whole new file content. Use this or edits, not both."),
+        edits: z
+          .array(z.object({ find: z.string().min(1), replace: z.string() }))
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Partial change: each find must match exactly once in the current file."),
         message: z.string().min(1),
         branch: z.string().optional(),
-        sha: z.string().optional().describe("Required when overwriting an existing file."),
+        sha: z.string().optional().describe("Required when overwriting an existing file with content."),
       }),
-      run: (_ctx, input) =>
-        githubJson(`repos/${input.owner}/${input.repo}/contents/${input.path}`, {
+      run: async (_ctx, input) => {
+        if ((input.content === undefined) === (input.edits === undefined)) {
+          throw new Error("Pass exactly one of content (whole file) or edits (partial change).");
+        }
+        const base = `repos/${input.owner}/${input.repo}/contents/${input.path}`;
+        const ref = input.branch ? `?ref=${encodeURIComponent(input.branch)}` : "";
+        if (input.content !== undefined) {
+          return githubJson(base, {
+            method: "PUT",
+            body: {
+              message: input.message,
+              content: Buffer.from(input.content, "utf8").toString("base64"),
+              ...(input.branch ? { branch: input.branch } : {}),
+              ...(input.sha ? { sha: input.sha } : {}),
+            },
+          });
+        }
+        // Partial edit: read the current file, apply each replacement once, write it back with its sha.
+        const current = await githubJson<{ sha: string; content?: string; encoding?: string }>(`${base}${ref}`);
+        if (!current.content || current.encoding !== "base64") {
+          throw new Error(`${input.path} is not a readable text file.`);
+        }
+        let text = Buffer.from(current.content, "base64").toString("utf8");
+        for (const [i, edit] of (input.edits ?? []).entries()) {
+          const count = text.split(edit.find).length - 1;
+          if (count !== 1) {
+            throw new Error(`Edit ${i + 1}: find text matched ${count} times; it must match exactly once.`);
+          }
+          text = text.replace(edit.find, () => edit.replace);
+        }
+        return githubJson(base, {
           method: "PUT",
           body: {
             message: input.message,
-            content: Buffer.from(input.content, "utf8").toString("base64"),
+            content: Buffer.from(text, "utf8").toString("base64"),
+            sha: current.sha,
             ...(input.branch ? { branch: input.branch } : {}),
-            ...(input.sha ? { sha: input.sha } : {}),
           },
-        }),
+        });
+      },
     }),
     defineCapability({
       id: "github.create_branch",
