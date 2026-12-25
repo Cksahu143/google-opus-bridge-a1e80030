@@ -243,6 +243,136 @@ export const githubAdapter = defineAdapter({
       run: (_ctx, input) =>
         githubJson(`search/code?q=${encodeURIComponent(input.query)}&per_page=${input.perPage}`),
     }),
+    defineCapability({
+      id: "github.list_pull_requests",
+      title: "List pull requests",
+      description: "List a repository's pull requests, filtered by state (open, closed or all).",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        state: z.enum(["open", "closed", "all"]).default("open"),
+        perPage: z.number().int().min(1).max(100).default(30),
+      }),
+      run: (_ctx, input) =>
+        githubJson(
+          `repos/${input.owner}/${input.repo}/pulls?state=${input.state}&per_page=${input.perPage}`,
+        ),
+    }),
+    defineCapability({
+      id: "github.get_pull_request",
+      title: "Get a pull request",
+      description: "Read one pull request: its state, branches, mergeability and merge status.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        number: z.number().int().positive(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/pulls/${input.number}`),
+    }),
+    defineCapability({
+      id: "github.merge_pull_request",
+      title: "Merge a pull request",
+      description:
+        "Merge an open pull request now. merge_method is merge, squash or rebase. Pass sha to refuse the merge if the head has changed since you read it.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        number: z.number().int().positive(),
+        merge_method: z.enum(["merge", "squash", "rebase"]).default("merge"),
+        commit_title: z.string().optional(),
+        commit_message: z.string().optional(),
+        sha: z.string().optional(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/pulls/${input.number}/merge`, {
+          method: "PUT",
+          body: {
+            merge_method: input.merge_method,
+            ...(input.commit_title ? { commit_title: input.commit_title } : {}),
+            ...(input.commit_message ? { commit_message: input.commit_message } : {}),
+            ...(input.sha ? { sha: input.sha } : {}),
+          },
+        }),
+    }),
+    defineCapability({
+      id: "github.update_pull_request",
+      title: "Update a pull request",
+      description:
+        "Change a pull request's title, body or base branch, or set state to open or closed (closing without merging, or reopening).",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        number: z.number().int().positive(),
+        title: z.string().min(1).optional(),
+        body: z.string().optional(),
+        base: z.string().min(1).optional(),
+        state: z.enum(["open", "closed"]).optional(),
+      }),
+      run: (_ctx, input) => {
+        const { owner, repo, number, ...fields } = input;
+        return githubJson(`repos/${owner}/${repo}/pulls/${number}`, {
+          method: "PATCH",
+          body: Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)),
+        });
+      },
+    }),
+    defineCapability({
+      id: "github.comment_on_pull_request",
+      title: "Comment on a pull request",
+      description: "Post a comment on a pull request (or an issue).",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        number: z.number().int().positive(),
+        body: z.string().min(1),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/issues/${input.number}/comments`, {
+          method: "POST",
+          body: { body: input.body },
+        }),
+    }),
+    defineCapability({
+      id: "github.enable_auto_merge",
+      title: "Turn on auto-merge for a pull request",
+      description:
+        "Ask GitHub to merge a pull request automatically once its required checks pass and reviews are in. The repo must allow auto-merge. merge_method is MERGE, SQUASH or REBASE.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        number: z.number().int().positive(),
+        merge_method: z.enum(["MERGE", "SQUASH", "REBASE"]).default("SQUASH"),
+      }),
+      run: async (_ctx, input) => {
+        const pr = await githubJson<{ node_id: string }>(
+          `repos/${input.owner}/${input.repo}/pulls/${input.number}`,
+        );
+        return githubJson("graphql", {
+          method: "POST",
+          body: {
+            query:
+              "mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method }) { pullRequest { number autoMergeRequest { mergeMethod } } } }",
+            variables: { id: pr.node_id, method: input.merge_method },
+          },
+        });
+      },
+    }),
   ],
 });
 
