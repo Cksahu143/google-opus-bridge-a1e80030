@@ -1,4 +1,5 @@
 import { z } from "zod";
+import sodium from "libsodium-wrappers";
 
 import { githubJson } from "@/lib/nexus/github.server";
 import { defineAdapter, defineCapability } from "@/lib/nexus/types";
@@ -706,6 +707,438 @@ export const githubAdapter = defineAdapter({
         owner: z.string().min(1), repo: z.string().min(1),
       }),
       run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/collaborators?per_page=100`),
+    }),
+    defineCapability({
+      id: "github.list_repo_secrets",
+      title: "List repository secrets",
+      description: "List the names of a repository's Actions secrets. Values are never shown.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/actions/secrets`),
+    }),
+    defineCapability({
+      id: "github.set_repo_secret",
+      title: "Set a repository secret",
+      description: "Create or update an Actions secret. The value is read from a server environment variable named by value_env, so it never appears in chat. Example: value_env = MY_TOKEN.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+        value_env: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).describe("Name of the server env var holding the secret value."),
+      }),
+      run: async (_ctx, input) => {
+        const value = process.env[input.value_env];
+        if (!value) throw new Error(`Server env var ${input.value_env} is not set.`);
+        const key = await githubJson<{ key_id: string; key: string }>(
+          `repos/${input.owner}/${input.repo}/actions/secrets/public-key`,
+        );
+        await sodium.ready;
+        const publicKey = sodium.from_base64(key.key, sodium.base64_variants.ORIGINAL);
+        const encrypted = sodium.to_base64(
+          sodium.crypto_box_seal(sodium.from_string(value), publicKey),
+          sodium.base64_variants.ORIGINAL,
+        );
+        await githubJson(`repos/${input.owner}/${input.repo}/actions/secrets/${input.name}`, {
+          method: "PUT",
+          body: { encrypted_value: encrypted, key_id: key.key_id },
+        });
+        return { ok: true, name: input.name };
+      },
+    }),
+    defineCapability({
+      id: "github.delete_repo_secret",
+      title: "Delete a repository secret",
+      description: "Delete an Actions secret by name.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        name: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/actions/secrets/${input.name}`, { method: "DELETE" }),
+    }),
+    defineCapability({
+      id: "github.list_webhooks",
+      title: "List webhooks",
+      description: "List a repository's webhooks.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/hooks`),
+    }),
+    defineCapability({
+      id: "github.create_webhook",
+      title: "Create a webhook",
+      description: "Add a webhook that POSTs chosen events to a URL. The signing secret is read from a server env var named by secret_env (optional).",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        url: z.string().url(),
+        events: z.array(z.string()).default(["push"]),
+        active: z.boolean().default(true),
+        secret_env: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).optional(),
+      }),
+      run: (_ctx, input) => {
+        const secret = input.secret_env ? process.env[input.secret_env] : undefined;
+        return githubJson(`repos/${input.owner}/${input.repo}/hooks`, {
+          method: "POST",
+          body: {
+            name: "web",
+            active: input.active,
+            events: input.events,
+            config: { url: input.url, content_type: "json", ...(secret ? { secret } : {}) },
+          },
+        });
+      },
+    }),
+    defineCapability({
+      id: "github.update_webhook",
+      title: "Update a webhook",
+      description: "Change a webhook's URL, events, or active flag.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        hook_id: z.number().int().positive(),
+        url: z.string().url().optional(),
+        events: z.array(z.string()).optional(),
+        active: z.boolean().optional(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/hooks/${input.hook_id}`, {
+        method: "PATCH",
+        body: {
+          ...(input.events ? { events: input.events } : {}),
+          ...(input.active !== undefined ? { active: input.active } : {}),
+          ...(input.url ? { config: { url: input.url, content_type: "json" } } : {}),
+        },
+      }),
+    }),
+    defineCapability({
+      id: "github.ping_webhook",
+      title: "Ping a webhook",
+      description: "Send a test ping to a webhook.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        hook_id: z.number().int().positive(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/hooks/${input.hook_id}/pings`, { method: "POST" }),
+    }),
+    defineCapability({
+      id: "github.delete_webhook",
+      title: "Delete a webhook",
+      description: "Remove a webhook.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        hook_id: z.number().int().positive(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/hooks/${input.hook_id}`, { method: "DELETE" }),
+    }),
+    defineCapability({
+      id: "github.delete_repo",
+      title: "Delete a repository",
+      description: "Permanently delete a repository. This cannot be undone. Set confirm to the exact full name, owner/repo, to proceed.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        confirm: z.string().min(1),
+      }),
+      run: (_ctx, input) => {
+        const full = `${input.owner}/${input.repo}`;
+        if (input.confirm !== full) throw new Error(`Set confirm to exactly "${full}" to delete it.`);
+        return githubJson(`repos/${full}`, { method: "DELETE" });
+      },
+    }),
+    defineCapability({
+      id: "github.list_gists",
+      title: "List my gists",
+      description: "List the authenticated user's gists.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+      }),
+      run: (_ctx, input) => githubJson("gists"),
+    }),
+    defineCapability({
+      id: "github.create_gist",
+      title: "Create a gist",
+      description: "Create a gist from files: a map of filename to content.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        description: z.string().optional(),
+        public: z.boolean().default(false),
+        files: z.record(z.string(), z.object({ content: z.string() })),
+      }),
+      run: (_ctx, input) => githubJson("gists", { method: "POST", body: { description: input.description, public: input.public, files: input.files } }),
+    }),
+    defineCapability({
+      id: "github.update_gist",
+      title: "Update a gist",
+      description: "Change a gist's description or files. Set a file's content to null to delete it.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        gist_id: z.string().min(1),
+        description: z.string().optional(),
+        files: z.record(z.string(), z.object({ content: z.string().nullable() })).optional(),
+      }),
+      run: (_ctx, input) => githubJson(`gists/${input.gist_id}`, { method: "PATCH", body: { description: input.description, files: input.files } }),
+    }),
+    defineCapability({
+      id: "github.delete_gist",
+      title: "Delete a gist",
+      description: "Delete a gist.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        gist_id: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`gists/${input.gist_id}`, { method: "DELETE" }),
+    }),
+    defineCapability({
+      id: "github.get_branch_protection",
+      title: "Get branch protection",
+      description: "Read a branch's protection rules.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        branch: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/branches/${encodeURIComponent(input.branch)}/protection`),
+    }),
+    defineCapability({
+      id: "github.set_branch_protection",
+      title: "Set branch protection",
+      description: "Replace a branch's protection rules. rules is the full GitHub protection object (required_status_checks, enforce_admins, required_pull_request_reviews, restrictions).",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        branch: z.string().min(1),
+        rules: z.record(z.string(), z.any()),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/branches/${encodeURIComponent(input.branch)}/protection`, { method: "PUT", body: input.rules }),
+    }),
+    defineCapability({
+      id: "github.delete_branch_protection",
+      title: "Remove branch protection",
+      description: "Remove all protection rules from a branch.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        branch: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/branches/${encodeURIComponent(input.branch)}/protection`, { method: "DELETE" }),
+    }),
+    defineCapability({
+      id: "github.list_reviews",
+      title: "List pull request reviews",
+      description: "List reviews on a pull request.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        number: z.number().int().positive(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/pulls/${input.number}/reviews`),
+    }),
+    defineCapability({
+      id: "github.create_review",
+      title: "Review a pull request",
+      description: "Approve, request changes on, or comment on a pull request. event is APPROVE, REQUEST_CHANGES or COMMENT.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        number: z.number().int().positive(),
+        event: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
+        body: z.string().optional(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/pulls/${input.number}/reviews`, { method: "POST", body: { event: input.event, body: input.body ?? "" } }),
+    }),
+    defineCapability({
+      id: "github.request_reviewers",
+      title: "Request reviewers",
+      description: "Ask people to review a pull request.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        number: z.number().int().positive(),
+        reviewers: z.array(z.string()).min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/pulls/${input.number}/requested_reviewers`, { method: "POST", body: { reviewers: input.reviewers } }),
+    }),
+    defineCapability({
+      id: "github.list_issue_comments",
+      title: "List issue comments",
+      description: "List comments on an issue or pull request.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        number: z.number().int().positive(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/issues/${input.number}/comments`),
+    }),
+    defineCapability({
+      id: "github.add_collaborator",
+      title: "Add a collaborator",
+      description: "Invite a user to a repository with a permission level.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        username: z.string().min(1),
+        permission: z.enum(["pull", "triage", "push", "maintain", "admin"]).default("push"),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/collaborators/${input.username}`, { method: "PUT", body: { permission: input.permission } }),
+    }),
+    defineCapability({
+      id: "github.remove_collaborator",
+      title: "Remove a collaborator",
+      description: "Remove a user's access to a repository.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        username: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/collaborators/${input.username}`, { method: "DELETE" }),
+    }),
+    defineCapability({
+      id: "github.star_repo",
+      title: "Star a repository",
+      description: "Star a repository as the authenticated user.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`user/starred/${input.owner}/${input.repo}`, { method: "PUT" }),
+    }),
+    defineCapability({
+      id: "github.unstar_repo",
+      title: "Unstar a repository",
+      description: "Remove the authenticated user's star from a repository.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`user/starred/${input.owner}/${input.repo}`, { method: "DELETE" }),
+    }),
+    defineCapability({
+      id: "github.list_orgs",
+      title: "List my organizations",
+      description: "List organizations the authenticated user belongs to.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+      }),
+      run: (_ctx, input) => githubJson("user/orgs"),
+    }),
+    defineCapability({
+      id: "github.list_org_members",
+      title: "List organization members",
+      description: "List members of an organization.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        org: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`orgs/${input.org}/members?per_page=100`),
+    }),
+    defineCapability({
+      id: "github.create_org_repo",
+      title: "Create an organization repository",
+      description: "Create a repository inside an organization.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        org: z.string().min(1),
+        name: z.string().min(1),
+        description: z.string().optional(),
+        private: z.boolean().default(true),
+      }),
+      run: (_ctx, input) => githubJson(`orgs/${input.org}/repos`, { method: "POST", body: { name: input.name, description: input.description, private: input.private } }),
+    }),
+    defineCapability({
+      id: "github.list_dependabot_alerts",
+      title: "List Dependabot alerts",
+      description: "List open dependency vulnerability alerts for a repository.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/dependabot/alerts?state=open`),
+    }),
+    defineCapability({
+      id: "github.list_code_scanning_alerts",
+      title: "List code scanning alerts",
+      description: "List open code scanning alerts for a repository.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/code-scanning/alerts?state=open`),
+    }),
+    defineCapability({
+      id: "github.list_environments",
+      title: "List deployment environments",
+      description: "List a repository's deployment environments.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/environments`),
+    }),
+    defineCapability({
+      id: "github.list_deploy_keys",
+      title: "List deploy keys",
+      description: "List a repository's deploy keys.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/keys`),
     }),
   ],
 });
