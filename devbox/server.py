@@ -242,7 +242,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, run_cli(args, read_session(), timeout=120))
 
             if len(parts) == 5 and parts[3] == "artifacts" and method == "GET":
-                status = run_cli(["artifact", "wait", parts[4], "-n", parts[2], "--timeout", "5", "--json"], read_session(), timeout=60)
+                # A wait that runs out of time means the job is still generating, not failed.
+                try:
+                    status = run_cli(["artifact", "wait", parts[4], "-n", parts[2], "--timeout", "5", "--json"], read_session(), timeout=60)
+                except RuntimeError as exc:
+                    if "Timed out" in str(exc):
+                        return self._send(200, {"artifactId": parts[4], "status": "pending"})
+                    raise
+                if isinstance(status, dict) and status.get("status") == "timeout":
+                    return self._send(200, {"artifactId": parts[4], "status": "pending"})
                 return self._send(200, status)
 
             if len(parts) == 6 and parts[3] == "artifacts" and parts[5] == "download" and method == "GET":
