@@ -102,6 +102,75 @@ export const notebooklmDevboxAdapter = defineAdapter({
           `/v1/notebooks/${encodeURIComponent(input.notebookId)}/sources/${encodeURIComponent(input.sourceId)}/content`,
         ),
     }),
+    defineCapability({
+      id: "notebook.google.artifact_list",
+      title: "List Studio artifacts in a Google notebook",
+      description:
+        "List the Studio artifacts (audio overviews, slide decks, videos and so on) that exist in a Google account NotebookLM notebook.",
+      implementation: "mcp-server",
+      scopes: [],
+      input: z.object({ notebookId: z.string().min(1) }),
+      run: async (_ctx, input) =>
+        devbox("GET", `/v1/notebooks/${encodeURIComponent(input.notebookId)}/artifacts`),
+    }),
+    defineCapability({
+      id: "notebook.google.artifact_generate",
+      title: "Generate a Studio artifact in a Google notebook",
+      description:
+        "Start generating a Studio artifact from a Google account notebook. Types: audio, video, slide-deck, mind-map, report, flashcards, quiz, infographic. This returns a task_id immediately; poll it with notebook.google.artifact_status.",
+      implementation: "mcp-server",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        notebookId: z.string().min(1),
+        type: z.enum(["audio", "video", "slide-deck", "mind-map", "report", "flashcards", "quiz", "infographic"]),
+        prompt: z.string().max(4000).optional(),
+        format: z.string().optional(),
+        length: z.string().optional(),
+        language: z.string().optional(),
+        sources: z.array(z.string()).max(50).optional(),
+      }),
+      run: async (_ctx, input) =>
+        devbox("POST", `/v1/notebooks/${encodeURIComponent(input.notebookId)}/artifacts/${input.type}`, {
+          prompt: input.prompt,
+          format: input.format,
+          length: input.length,
+          language: input.language,
+          sources: input.sources,
+        }),
+    }),
+    defineCapability({
+      id: "notebook.google.artifact_status",
+      title: "Check a Studio artifact's status",
+      description:
+        "Check whether a Studio artifact has finished generating. Returns status pending while it is still running.",
+      implementation: "mcp-server",
+      scopes: [],
+      input: z.object({ notebookId: z.string().min(1), artifactId: z.string().min(1) }),
+      run: async (_ctx, input) =>
+        devbox(
+          "GET",
+          `/v1/notebooks/${encodeURIComponent(input.notebookId)}/artifacts/${encodeURIComponent(input.artifactId)}`,
+        ),
+    }),
+    defineCapability({
+      id: "notebook.google.artifact_download",
+      title: "Download a finished Studio artifact",
+      description:
+        "Download a finished Studio artifact as base64. Limited to 20 MB. Returns { artifactId, type, size, contentBase64 }.",
+      implementation: "mcp-server",
+      scopes: [],
+      input: z.object({
+        notebookId: z.string().min(1),
+        artifactId: z.string().min(1),
+        type: z.enum(["audio", "video", "slide-deck", "mind-map", "report", "flashcards", "quiz", "infographic"]),
+      }),
+      run: async (_ctx, input) =>
+        devbox(
+          "GET",
+          `/v1/notebooks/${encodeURIComponent(input.notebookId)}/artifacts/${encodeURIComponent(input.artifactId)}/download?type=${input.type}`,
+        ),
+    }),
   ],
 });
 
