@@ -70,7 +70,10 @@ function allowedPath(path: string): boolean {
     /^\/v1\/notebooks\/[^/]+\/chat\/configure$/.test(path) ||
     /^\/v1\/notebooks\/[^/]+\/sources\/(url|text|file|batch)$/.test(path) ||
     /^\/v1\/notebooks\/[^/]+\/sources\/[^/]+$/.test(path) ||
-    /^\/v1\/notebooks\/[^/]+\/sources\/[^/]+\/content$/.test(path)
+    /^\/v1\/notebooks\/[^/]+\/sources\/[^/]+\/content$/.test(path) ||
+    /^\/v1\/notebooks\/[^/]+\/artifacts$/.test(path) ||
+    /^\/v1\/notebooks\/[^/]+\/artifacts\/[^/]+$/.test(path) ||
+    /^\/v1\/notebooks\/[^/]+\/artifacts\/[^/]+\/download$/.test(path)
   );
 }
 
@@ -79,6 +82,8 @@ function allowedMethod(path: string, method: string): boolean {
   if (/\/suggested-prompts$/.test(path)) return method === "GET";
   if (/\/chat$/.test(path) || /\/chat\/configure$/.test(path)) return method === "POST";
   if (/\/sources\/(url|text|file|batch)$/.test(path)) return method === "POST";
+  if (/\/artifacts\/[^/]+\/download$/.test(path)) return method === "GET";
+  if (/\/artifacts(\/[^/]+)?$/.test(path)) return ["GET", "POST"].includes(method);
   if (/\/sources\/[^/]+\/content$/.test(path)) return method === "GET";
   if (/\/sources\/[^/]+$/.test(path)) return ["PATCH", "DELETE"].includes(method);
   return ["GET", "PATCH", "DELETE"].includes(method);
