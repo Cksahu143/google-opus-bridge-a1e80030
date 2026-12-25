@@ -373,6 +373,340 @@ export const githubAdapter = defineAdapter({
         });
       },
     }),
+    defineCapability({
+      id: "github.update_repo",
+      title: "Update repository settings",
+      description: "Change a repository's description, homepage, visibility (private), default branch, or feature switches (issues, wiki, projects). Does not delete it.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        description: z.string().optional(),
+        homepage: z.string().optional(),
+        private: z.boolean().optional(),
+        default_branch: z.string().optional(),
+        has_issues: z.boolean().optional(),
+        has_wiki: z.boolean().optional(),
+        has_projects: z.boolean().optional(),
+      }),
+      run: (_ctx, input) => {
+        const { owner, repo, ...fields } = input;
+        return githubJson(`repos/${owner}/${repo}`, {
+          method: "PATCH",
+          body: Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)),
+        });
+      },
+    }),
+    defineCapability({
+      id: "github.fork_repo",
+      title: "Fork a repository",
+      description: "Fork a repository into the authenticated account (or an org, if given).",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        organization: z.string().optional(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/forks`, {
+          method: "POST",
+          body: input.organization ? { organization: input.organization } : {},
+        }),
+    }),
+    defineCapability({
+      id: "github.list_commits",
+      title: "List commits",
+      description: "List a branch's or ref's commits, newest first.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        sha: z.string().optional().describe("Branch, tag or commit to start from."),
+        perPage: z.number().int().min(1).max(100).default(30),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/commits?per_page=${input.perPage}${input.sha ? `&sha=${encodeURIComponent(input.sha)}` : ""}`),
+    }),
+    defineCapability({
+      id: "github.get_commit",
+      title: "Get a commit",
+      description: "Read one commit: its message, author, and changed files.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        ref: z.string().min(1).describe("Commit SHA, branch or tag."),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/commits/${encodeURIComponent(input.ref)}`),
+    }),
+    defineCapability({
+      id: "github.list_tags",
+      title: "List tags",
+      description: "List a repository's tags.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        perPage: z.number().int().min(1).max(100).default(30),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/tags?per_page=${input.perPage}`),
+    }),
+    defineCapability({
+      id: "github.delete_file",
+      title: "Delete a file",
+      description: "Delete one file from a branch. Pass the file's sha from github.read_file.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        path: z.string().min(1),
+        sha: z.string().min(1),
+        message: z.string().min(1),
+        branch: z.string().optional(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/contents/${input.path}`, {
+          method: "DELETE",
+          body: { message: input.message, sha: input.sha, ...(input.branch ? { branch: input.branch } : {}) },
+        }),
+    }),
+    defineCapability({
+      id: "github.list_issues",
+      title: "List issues",
+      description: "List a repository's issues (pull requests excluded), filtered by state.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        state: z.enum(["open", "closed", "all"]).default("open"),
+        perPage: z.number().int().min(1).max(100).default(30),
+      }),
+      run: async (_ctx, input) => {
+        const rows = await githubJson<Array<{ pull_request?: unknown }>>(
+          `repos/${input.owner}/${input.repo}/issues?state=${input.state}&per_page=${input.perPage}`,
+        );
+        return rows.filter((r) => !r.pull_request);
+      },
+    }),
+    defineCapability({
+      id: "github.get_issue",
+      title: "Get an issue",
+      description: "Read one issue: its title, body, state, labels and assignees.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        number: z.number().int().positive(),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/issues/${input.number}`),
+    }),
+    defineCapability({
+      id: "github.create_issue",
+      title: "Create an issue",
+      description: "Open a new issue with an optional body, labels and assignees.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        title: z.string().min(1),
+        body: z.string().optional(),
+        labels: z.array(z.string()).optional(),
+        assignees: z.array(z.string()).optional(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/issues`, {
+          method: "POST",
+          body: { title: input.title, body: input.body, labels: input.labels, assignees: input.assignees },
+        }),
+    }),
+    defineCapability({
+      id: "github.update_issue",
+      title: "Update an issue",
+      description: "Change an issue's title, body, state (open or closed), labels or assignees.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        number: z.number().int().positive(),
+        title: z.string().optional(),
+        body: z.string().optional(),
+        state: z.enum(["open", "closed"]).optional(),
+        labels: z.array(z.string()).optional(),
+        assignees: z.array(z.string()).optional(),
+      }),
+      run: (_ctx, input) => {
+        const { owner, repo, number, ...fields } = input;
+        return githubJson(`repos/${owner}/${repo}/issues/${number}`, {
+          method: "PATCH",
+          body: Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)),
+        });
+      },
+    }),
+    defineCapability({
+      id: "github.list_labels",
+      title: "List labels",
+      description: "List a repository's labels.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/labels?per_page=100`),
+    }),
+    defineCapability({
+      id: "github.create_label",
+      title: "Create a label",
+      description: "Create a label with a name, hex colour (without #) and optional description.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        name: z.string().min(1),
+        color: z.string().regex(/^[0-9a-fA-F]{6}$/),
+        description: z.string().optional(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/labels`, {
+          method: "POST",
+          body: { name: input.name, color: input.color, description: input.description },
+        }),
+    }),
+    defineCapability({
+      id: "github.list_releases",
+      title: "List releases",
+      description: "List a repository's releases, newest first.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        perPage: z.number().int().min(1).max(100).default(30),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/releases?per_page=${input.perPage}`),
+    }),
+    defineCapability({
+      id: "github.create_release",
+      title: "Create a release",
+      description: "Publish a release from a tag. Set draft to keep it unpublished, or prerelease for a pre-release.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        tag_name: z.string().min(1),
+        name: z.string().optional(),
+        body: z.string().optional(),
+        target_commitish: z.string().optional().describe("Branch or commit for the tag, if it does not exist yet."),
+        draft: z.boolean().default(false),
+        prerelease: z.boolean().default(false),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/releases`, {
+          method: "POST",
+          body: {
+            tag_name: input.tag_name,
+            name: input.name,
+            body: input.body,
+            target_commitish: input.target_commitish,
+            draft: input.draft,
+            prerelease: input.prerelease,
+          },
+        }),
+    }),
+    defineCapability({
+      id: "github.list_workflows",
+      title: "List GitHub Actions workflows",
+      description: "List a repository's Actions workflows.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/actions/workflows`),
+    }),
+    defineCapability({
+      id: "github.list_workflow_runs",
+      title: "List workflow runs",
+      description: "List recent Actions runs, optionally for one workflow file (e.g. ci.yml) or branch.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        workflow: z.string().optional(),
+        branch: z.string().optional(),
+        perPage: z.number().int().min(1).max(100).default(20),
+      }),
+      run: (_ctx, input) => {
+        const base = input.workflow
+          ? `repos/${input.owner}/${input.repo}/actions/workflows/${encodeURIComponent(input.workflow)}/runs`
+          : `repos/${input.owner}/${input.repo}/actions/runs`;
+        const branch = input.branch ? `&branch=${encodeURIComponent(input.branch)}` : "";
+        return githubJson(`${base}?per_page=${input.perPage}${branch}`);
+      },
+    }),
+    defineCapability({
+      id: "github.dispatch_workflow",
+      title: "Run a workflow",
+      description: "Start a workflow that has a workflow_dispatch trigger, on a branch, with optional inputs.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        workflow: z.string().min(1).describe("Workflow file name, e.g. ci.yml, or its numeric id."),
+        ref: z.string().min(1).describe("Branch or tag to run on."),
+        inputs: z.record(z.string(), z.string()).optional(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(
+          `repos/${input.owner}/${input.repo}/actions/workflows/${encodeURIComponent(input.workflow)}/dispatches`,
+          { method: "POST", body: { ref: input.ref, ...(input.inputs ? { inputs: input.inputs } : {}) } },
+        ),
+    }),
+    defineCapability({
+      id: "github.rerun_workflow_run",
+      title: "Re-run a workflow run",
+      description: "Re-run a finished Actions run by its run id.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        runId: z.number().int().positive(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/actions/runs/${input.runId}/rerun`, { method: "POST" }),
+    }),
+    defineCapability({
+      id: "github.cancel_workflow_run",
+      title: "Cancel a workflow run",
+      description: "Cancel an Actions run that is still in progress.",
+      implementation: "google-rest-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+        runId: z.number().int().positive(),
+      }),
+      run: (_ctx, input) =>
+        githubJson(`repos/${input.owner}/${input.repo}/actions/runs/${input.runId}/cancel`, { method: "POST" }),
+    }),
+    defineCapability({
+      id: "github.list_collaborators",
+      title: "List collaborators",
+      description: "List people with access to a repository.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        owner: z.string().min(1), repo: z.string().min(1),
+      }),
+      run: (_ctx, input) => githubJson(`repos/${input.owner}/${input.repo}/collaborators?per_page=100`),
+    }),
   ],
 });
 
