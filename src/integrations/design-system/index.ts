@@ -393,6 +393,66 @@ export const designSystemAdapter = defineAdapter({
         };
       },
     }),
+    defineCapability({
+      id: "design_system.check_contrast",
+      title: "Check color contrast (WCAG)",
+      description:
+        "Computes the WCAG 2.x contrast ratio between two hex colors and whether it passes AA and AAA for normal and large text.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        foregroundHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a 6-digit hex color like #1e293b"),
+        backgroundHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a 6-digit hex color like #ffffff"),
+      }),
+      run: async (_ctx, input) => {
+        const luminance = (hex: string): number => {
+          const channels = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+          const [r, g, b] = channels.map((c) =>
+            c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4),
+          ) as [number, number, number];
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const l1 = luminance(input.foregroundHex.slice(1));
+        const l2 = luminance(input.backgroundHex.slice(1));
+        const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        const rounded = Math.round(ratio * 100) / 100;
+        return {
+          ratio: rounded,
+          normalText: { aa: rounded >= 4.5, aaa: rounded >= 7 },
+          largeText: { aa: rounded >= 3, aaa: rounded >= 4.5 },
+        };
+      },
+    }),
+    defineCapability({
+      id: "design_system.export_tokens_tailwind",
+      title: "Export design tokens as a Tailwind theme",
+      description:
+        "Returns the same type, spacing and brand color-ramp tokens as a Tailwind CSS v4 @theme block, ready to paste into a stylesheet.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        brandColorHex: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/, "Must be a 6-digit hex color like #3b82f6"),
+      }),
+      run: async (_ctx, input) => {
+        const hex = input.brandColorHex.replace("#", "");
+        const channels = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+        const steps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900];
+        const lines: string[] = [];
+        for (const step of steps) {
+          const t = step <= 500 ? (500 - step) / 500 : -(step - 500) / 400;
+          const mixed = channels.map((c) =>
+            Math.max(0, Math.min(255, Math.round(t >= 0 ? c + (255 - c) * t : c * (1 + t)))),
+          );
+          const value = `#${mixed.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+          lines.push(`  --color-brand-${step}: ${value};`);
+        }
+        for (const [k, v] of Object.entries(typeScale)) lines.push(`  --text-${k}: ${v};`);
+        for (const [k, v] of Object.entries(spacingScale)) lines.push(`  --spacing-${k}: ${v};`);
+        return { css: `@theme {\n${lines.join("\n")}\n}` };
+      },
+    }),
   ],
 });
 

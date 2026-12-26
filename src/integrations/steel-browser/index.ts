@@ -202,7 +202,29 @@ const stepSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("type"), text: z.string(), pressEnter: z.boolean().default(false) }),
   z.object({ action: z.literal("wait"), ms: z.number().int().min(0).max(10_000) }),
   z.object({ action: z.literal("read"), selector: z.string().optional() }),
+  z.object({ action: z.literal("scroll"), pixels: z.number().int().min(-10_000).max(10_000).default(800) }),
 ]);
+
+async function steelCall<T>(
+  path: string,
+  opts: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const { apiKey } = requireSteelConfig();
+  const response = await fetch(`${STEEL_API}${path}`, {
+    method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
+    headers: steelHeaders(apiKey),
+    ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+  });
+  if (!response.ok) {
+    throw new NexusError(
+      "steel_browser_error",
+      `Steel API HTTP ${response.status}: ${await response.text()}`,
+      response.status === 401 || response.status === 403 ? response.status : 502,
+    );
+  }
+  const text = await response.text();
+  return (text ? JSON.parse(text) : null) as T;
+}
 
 export const steelBrowserAdapter = defineAdapter({
   service: "steel-browser",
@@ -293,6 +315,9 @@ export const steelBrowserAdapter = defineAdapter({
               case "wait":
                 await new Promise((resolve) => setTimeout(resolve, step.ms));
                 break;
+              case "scroll":
+                await evaluateJson<null>(page, `window.scrollBy(0, ${step.pixels}), null`);
+                break;
               case "read": {
                 const text = await evaluateJson<string | null>(
                   page,
@@ -335,6 +360,95 @@ export const steelBrowserAdapter = defineAdapter({
         }).catch(() => undefined);
         return { ok: true };
       },
+    }),
+    defineCapability({
+      id: "steel_browser.create_session",
+      title: "Start a live browser session",
+      description:
+        "Start an empty live browser session without navigating anywhere. Returns steelSessionId and a liveViewUrl. Use run_actions with those ids to drive it.",
+      implementation: "browser-automation",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        profileId: z.string().optional().describe("Reuse a saved Steel profile."),
+      }),
+      run: (_ctx, input) =>
+        steelCall<{ id: string; sessionViewerUrl?: string; websocketUrl?: string }>("/sessions", {
+          body: input.profileId ? { profileId: input.profileId, persistProfile: true } : {},
+        }),
+    }),
+    defineCapability({
+      id: "steel_browser.list_sessions",
+      title: "List live browser sessions",
+      description: "List your Steel browser sessions, including ones that are still running.",
+      implementation: "browser-automation",
+      scopes: [],
+      input: z.object({}),
+      run: () => steelCall<unknown>("/sessions", { method: "GET" }),
+    }),
+    defineCapability({
+      id: "steel_browser.get_session",
+      title: "Get a live browser session",
+      description: "Get one Steel browser session's status and details by id.",
+      implementation: "browser-automation",
+      scopes: [],
+      input: z.object({ steelSessionId: z.string().min(1) }),
+      run: (_ctx, input) =>
+        steelCall<unknown>(`/sessions/${input.steelSessionId}`, { method: "GET" }),
+    }),
+    defineCapability({
+      id: "steel_browser.get_cookies",
+      title: "Read cookies from a live session",
+      description: "Return the cookies currently held by a live Steel browser session.",
+      implementation: "browser-automation",
+      scopes: [],
+      input: z.object({ steelSessionId: z.string().min(1) }),
+      run: (_ctx, input) =>
+        steelCall<unknown>(`/sessions/${input.steelSessionId}/cookies`, { method: "GET" }),
+    }),
+    defineCapability({
+      id: "steel_browser.set_cookies",
+      title: "Set cookies in a live session",
+      description: "Add cookies to a live Steel browser session before running actions in it.",
+      implementation: "browser-automation",
+      scopes: [],
+      mutating: true,
+      input: z.object({
+        steelSessionId: z.string().min(1),
+        cookies: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              value: z.string(),
+              domain: z.string().min(1),
+              path: z.string().default("/"),
+            }),
+          )
+          .min(1),
+      }),
+      run: (_ctx, input) =>
+        steelCall<unknown>(`/sessions/${input.steelSessionId}/cookies`, {
+          body: { cookies: input.cookies },
+        }),
+    }),
+    defineCapability({
+      id: "steel_browser.screenshot",
+      title: "Screenshot a page (Steel)",
+      description: "Take a screenshot of a page using Steel's rendering, without opening an interactive session.",
+      implementation: "browser-automation",
+      scopes: [],
+      input: z.object({ url: z.string().url(), fullPage: z.boolean().default(false) }),
+      run: (_ctx, input) =>
+        steelCall<unknown>("/screenshot", { body: { url: input.url, fullPage: input.fullPage } }),
+    }),
+    defineCapability({
+      id: "steel_browser.pdf",
+      title: "Render a page as PDF (Steel)",
+      description: "Render a page to PDF using Steel's rendering, without opening an interactive session.",
+      implementation: "browser-automation",
+      scopes: [],
+      input: z.object({ url: z.string().url() }),
+      run: (_ctx, input) => steelCall<unknown>("/pdf", { body: { url: input.url } }),
     }),
   ],
 });
