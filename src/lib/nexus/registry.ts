@@ -34,9 +34,11 @@ import veoAdapter from "@/integrations/google/veo/index";
 import youtubeAdapter from "@/integrations/google/youtube/index";
 import cloudAiAdapter from "@/integrations/google/cloud-ai/index";
 import cloudDataAdapter from "@/integrations/google/cloud-data/index";
+import customToolsAdapter from "@/integrations/custom-tools/index";
 import type { Capability, GoogleAdapter } from "./types";
 
 export const ADAPTERS: GoogleAdapter[] = [
+  customToolsAdapter,
   gmailAdapter,
   driveAdapter,
   driveActivityAdapter,

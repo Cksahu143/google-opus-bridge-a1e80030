@@ -1,0 +1,331 @@
+// Account-scoped custom tools. A tool is a DECLARATIVE spec (no code). The
+// fixed engine below runs it: HTTPS only, one fixed host, templated paths,
+// secrets injected server-side and never returned to the caller.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+
+import { NexusError } from "./errors";
+
+const MAX_RESPONSE_BYTES = 200_000;
+const REQUEST_TIMEOUT_MS = 15_000;
+const SECRET_LINK_TTL_MS = 15 * 60_000;
+
+const SLUG = /^[a-z0-9_]{2,40}$/;
+const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+export const AuthSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("none") }),
+  z.object({ type: z.literal("bearer"), secret: z.string().regex(SECRET_NAME) }),
+  z.object({
+    type: z.literal("header"),
+    header: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
+    secret: z.string().regex(SECRET_NAME),
+  }),
+  z.object({
+    type: z.literal("query"),
+    param: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/),
+    secret: z.string().regex(SECRET_NAME),
+  }),
+  z.object({ type: z.literal("oauth2") }),
+]);
+
+const ParamSchema = z.object({
+  name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
+  in: z.enum(["path", "query", "body"]),
+  required: z.boolean().default(false),
+  description: z.string().max(300).default(""),
+});
+
+const OperationSchema = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/),
+  description: z.string().min(1).max(400),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  path: z.string().max(400).regex(/^\/[^\s]*$/),
+  params: z.array(ParamSchema).max(40).default([]),
+});
+
+export const SpecSchema = z.object({
+  baseUrl: z.string().url().max(300),
+  auth: AuthSchema,
+  operations: z.array(OperationSchema).min(1).max(50),
+  oauth: z
+    .object({
+      authorizeUrl: z.string().url(),
+      tokenUrl: z.string().url(),
+      scopes: z.array(z.string().max(300)).max(30).default([]),
+      /** Secret names holding the app's OAuth client id and secret. */
+      clientIdSecret: z.literal("oauth_client_id").default("oauth_client_id"),
+      clientSecretSecret: z.literal("oauth_client_secret").default("oauth_client_secret"),
+    })
+    .optional(),
+  webhook: z.object({ enabled: z.boolean() }).optional(),
+  /** Required attestation that the vendor's API is free to use. */
+  free: z.object({
+    noPaidPlanRequired: z.literal(true),
+    note: z.string().min(10).max(600),
+  }),
+});
+export type ToolSpec = z.infer<typeof SpecSchema>;
+
+/** Rejects anything that is not a public HTTPS host. */
+export function assertPublicHttps(raw: string, label: string) {
+  const url = new URL(raw);
+  if (url.protocol !== "https:") throw bad(`${label} must use https.`);
+  if (url.username || url.password) throw bad(`${label} must not contain credentials.`);
+  const host = url.hostname.toLowerCase();
+  const blocked =
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
+    host === "::1" ||
+    host.startsWith("[") ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(host);
+  if (blocked) throw bad(`${label} points at a private or literal-IP address.`);
+  return url;
+}
+
+function bad(message: string) {
+  return new NexusError("custom_tool_invalid", message, 400);
+}
+
+export function validateSpec(input: unknown): ToolSpec {
+  const parsed = SpecSchema.safeParse(input);
+  if (!parsed.success) {
+    throw bad(`Invalid spec: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
+  }
+  const spec = parsed.data;
+  assertPublicHttps(spec.baseUrl, "baseUrl");
+  if (spec.oauth) {
+    assertPublicHttps(spec.oauth.authorizeUrl, "oauth.authorizeUrl");
+    assertPublicHttps(spec.oauth.tokenUrl, "oauth.tokenUrl");
+  }
+  for (const op of spec.operations) {
+    if (op.path.includes("..") || op.path.includes("//") || op.path.includes("@")) {
+      throw bad(`Operation ${op.name} has an unsafe path.`);
+    }
+    const names = new Set(op.params.map((p) => p.name));
+    for (const match of op.path.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) {
+      const pathParam = op.params.find((p) => p.name === match[1] && p.in === "path");
+      if (!pathParam) throw bad(`Operation ${op.name} uses {${match[1]}} without declaring it.`);
+    }
+    if (names.size !== op.params.length) throw bad(`Operation ${op.name} repeats a parameter name.`);
+  }
+  return spec;
+}
+
+export function slugOk(slug: string) {
+  return SLUG.test(slug);
+}
+
+// ---- signed one-time links (secret entry, OAuth round trip) ---------------
+
+function signingKey(): string {
+  const key = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  if (!key) throw new NexusError("custom_tool_config", "Server signing key is not configured.", 503);
+  return key;
+}
+
+export function signPayload(payload: Record<string, unknown>): string {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = createHmac("sha256", signingKey()).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyPayload<T extends Record<string, unknown>>(token: string): T {
+  const [body, sig] = token.split(".");
+  if (!body || !sig) throw bad("Invalid link.");
+  const expected = createHmac("sha256", signingKey()).update(body).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new NexusError("custom_tool_forbidden", "Link is not valid.", 403);
+  const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T & { exp: number };
+  if (typeof payload.exp !== "number" || Date.now() > payload.exp) {
+    throw new NexusError("custom_tool_expired", "This link has expired. Ask for a new one.", 410);
+  }
+  return payload;
+}
+
+export function secretLinkFor(baseUrl: string, userId: string, toolId: string, name: string) {
+  const token = signPayload({ kind: "secret", userId, toolId, name, exp: Date.now() + SECRET_LINK_TTL_MS });
+  return `${baseUrl}/api/public/custom-tools/secret?t=${encodeURIComponent(token)}`;
+}
+
+// ---- storage helpers (service role only) ----------------------------------
+
+/**
+ * Untyped service-role client for the custom_tools tables. The generated
+ * Supabase types predate these tables; regenerate them and drop this cast.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function db(): Promise<any> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin;
+}
+
+export async function loadTool(userId: string, slug: string) {
+  const client = await db();
+  const { data, error } = await client
+    .from("custom_tools")
+    .select("id, slug, title, description, spec, status")
+    .eq("user_id", userId)
+    .eq("slug", slug)
+    .maybeSingle();
+  if (error) throw new NexusError("custom_tool_db", error.message, 502);
+  if (!data) throw new NexusError("custom_tool_not_found", `No custom tool named ${slug}.`, 404);
+  return data as { id: string; slug: string; title: string; description: string; spec: ToolSpec; status: string };
+}
+
+export async function getSecret(toolId: string, name: string): Promise<string | null> {
+  const client = await db();
+  const { data, error } = await client.rpc("custom_tool_secret_get", { p_tool_id: toolId, p_name: name });
+  if (error) throw new NexusError("custom_tool_secret", error.message, 502);
+  return (data as string | null) ?? null;
+}
+
+export async function putSecret(userId: string, toolId: string, name: string, value: string) {
+  if (!SECRET_NAME.test(name)) throw bad("Secret names are letters, digits and underscores.");
+  if (!value || value.length > 4000) throw bad("Secret value must be 1 to 4000 characters.");
+  const client = await db();
+  const { error } = await client.rpc("custom_tool_secret_put", {
+    p_user_id: userId,
+    p_tool_id: toolId,
+    p_name: name,
+    p_value: value,
+  });
+  if (error) throw new NexusError("custom_tool_secret", error.message, 502);
+}
+
+// ---- OAuth -----------------------------------------------------------------
+
+export function oauthStartUrl(baseUrl: string, userId: string, toolId: string) {
+  const token = signPayload({
+    kind: "oauth",
+    userId,
+    toolId,
+    nonce: randomBytes(12).toString("hex"),
+    exp: Date.now() + SECRET_LINK_TTL_MS,
+  });
+  return `${baseUrl}/api/public/custom-tools/oauth/start?t=${encodeURIComponent(token)}`;
+}
+
+export function oauthCallbackUrl(baseUrl: string) {
+  return `${baseUrl}/api/public/custom-tools/oauth/callback`;
+}
+
+// ---- webhooks --------------------------------------------------------------
+
+export async function recordWebhookEvent(params: {
+  toolId: string;
+  userId: string;
+  headers: Record<string, string>;
+  payload: unknown;
+}) {
+  const client = await db();
+  const { error } = await client.from("custom_tool_webhook_events").insert({
+    tool_id: params.toolId,
+    user_id: params.userId,
+    headers: params.headers,
+    payload: params.payload ?? null,
+  });
+  if (error) throw new NexusError("custom_tool_db", error.message, 502);
+}
+
+// ---- execution -------------------------------------------------------------
+
+function redact(text: string, secrets: string[]) {
+  let out = text;
+  for (const s of secrets) if (s) out = out.split(s).join("[redacted]");
+  return out;
+}
+
+export async function runOperation(params: {
+  userId: string;
+  slug: string;
+  operation: string;
+  args: Record<string, unknown>;
+}) {
+  const tool = await loadTool(params.userId, params.slug);
+  if (tool.status !== "active") throw new NexusError("custom_tool_disabled", "This tool is disabled.", 409);
+  const spec = tool.spec;
+  const op = spec.operations.find((o) => o.name === params.operation);
+  if (!op) throw new NexusError("custom_tool_not_found", `No operation ${params.operation} on ${params.slug}.`, 404);
+
+  const used: string[] = [];
+  const secrets: string[] = [];
+  const url = new URL(spec.baseUrl);
+  let path = op.path;
+  const query = new URLSearchParams();
+  const body: Record<string, unknown> = {};
+
+  for (const p of op.params) {
+    const value = params.args[p.name];
+    if (value === undefined || value === null) {
+      if (p.required) throw bad(`Missing required argument ${p.name}.`);
+      continue;
+    }
+    if (p.in === "path") path = path.replace(`{${p.name}}`, encodeURIComponent(String(value)));
+    else if (p.in === "query") query.set(p.name, String(value));
+    else body[p.name] = value;
+  }
+
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (spec.auth.type === "bearer") {
+    const token = await requireSecret(tool.id, spec.auth.secret);
+    secrets.push(token);
+    headers["authorization"] = `Bearer ${token}`;
+    used.push(spec.auth.secret);
+  } else if (spec.auth.type === "header") {
+    const token = await requireSecret(tool.id, spec.auth.secret);
+    secrets.push(token);
+    headers[spec.auth.header.toLowerCase()] = token;
+    used.push(spec.auth.secret);
+  } else if (spec.auth.type === "query") {
+    const token = await requireSecret(tool.id, spec.auth.secret);
+    secrets.push(token);
+    query.set(spec.auth.param, token);
+    used.push(spec.auth.secret);
+  } else if (spec.auth.type === "oauth2") {
+    const token = await requireSecret(tool.id, "oauth_access_token");
+    secrets.push(token);
+    headers["authorization"] = `Bearer ${token}`;
+    used.push("oauth_access_token");
+  }
+
+  url.pathname = joinPath(url.pathname, path);
+  for (const [k, v] of query) url.searchParams.set(k, v);
+  assertPublicHttps(url.toString(), "request URL");
+  if (url.hostname !== new URL(spec.baseUrl).hostname) throw bad("Request left the tool's fixed host.");
+
+  const init: RequestInit = { method: op.method, headers, redirect: "error", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
+  if (op.method !== "GET" && op.method !== "DELETE" && Object.keys(body).length > 0) {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+
+  const response = await fetch(url, init);
+  const text = (await response.text()).slice(0, MAX_RESPONSE_BYTES);
+  let data: unknown = text;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = redact(text, secrets);
+  }
+  return {
+    ok: response.ok,
+    status: response.status,
+    operation: op.name,
+    secretsUsed: used.map((name) => name),
+    data,
+  };
+}
+
+async function requireSecret(toolId: string, name: string) {
+  const value = await getSecret(toolId, name);
+  if (!value) throw new NexusError("custom_tool_secret_missing", `Secret ${name} is not set. Request a secret link to add it.`, 409);
+  return value;
+}
+
+function joinPath(base: string, path: string) {
+  return `${base.replace(/\/$/, "")}${path}`;
+}

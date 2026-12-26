@@ -21,7 +21,11 @@ import { Route as NotebooksConnectRouteImport } from './routes/notebooks/connect
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
+import { Route as ApiPublicCustomToolsSecretRouteImport } from './routes/api/public/custom-tools/secret'
 import { Route as ApiPublicGoogleCallbackRouteImport } from './routes/api/public/google/callback'
+import { Route as ApiPublicCustomToolsOauthCallbackRouteImport } from './routes/api/public/custom-tools/oauth/callback'
+import { Route as ApiPublicCustomToolsOauthStartRouteImport } from './routes/api/public/custom-tools/oauth/start'
+import { Route as ApiPublicCustomToolsWebhookToolIdTokenRouteImport } from './routes/api/public/custom-tools/webhook.$toolId.$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -86,11 +90,35 @@ const Char91DotmcpChar93InvokeToolToolRoute =
     path: '/.mcp/invoke-tool/$tool',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCustomToolsSecretRoute =
+  ApiPublicCustomToolsSecretRouteImport.update({
+    id: '/api/public/custom-tools/secret',
+    path: '/api/public/custom-tools/secret',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicGoogleCallbackRoute = ApiPublicGoogleCallbackRouteImport.update({
   id: '/api/public/google/callback',
   path: '/api/public/google/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicCustomToolsOauthCallbackRoute =
+  ApiPublicCustomToolsOauthCallbackRouteImport.update({
+    id: '/api/public/custom-tools/oauth/callback',
+    path: '/api/public/custom-tools/oauth/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicCustomToolsOauthStartRoute =
+  ApiPublicCustomToolsOauthStartRouteImport.update({
+    id: '/api/public/custom-tools/oauth/start',
+    path: '/api/public/custom-tools/oauth/start',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicCustomToolsWebhookToolIdTokenRoute =
+  ApiPublicCustomToolsWebhookToolIdTokenRouteImport.update({
+    id: '/api/public/custom-tools/webhook/$toolId/$token',
+    path: '/api/public/custom-tools/webhook/$toolId/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -105,7 +133,11 @@ export interface FileRoutesByFullPath {
   '/notebooks/': typeof NotebooksIndexRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/custom-tools/secret': typeof ApiPublicCustomToolsSecretRoute
   '/api/public/google/callback': typeof ApiPublicGoogleCallbackRoute
+  '/api/public/custom-tools/oauth/callback': typeof ApiPublicCustomToolsOauthCallbackRoute
+  '/api/public/custom-tools/oauth/start': typeof ApiPublicCustomToolsOauthStartRoute
+  '/api/public/custom-tools/webhook/$toolId/$token': typeof ApiPublicCustomToolsWebhookToolIdTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -120,7 +152,11 @@ export interface FileRoutesByTo {
   '/notebooks': typeof NotebooksIndexRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/custom-tools/secret': typeof ApiPublicCustomToolsSecretRoute
   '/api/public/google/callback': typeof ApiPublicGoogleCallbackRoute
+  '/api/public/custom-tools/oauth/callback': typeof ApiPublicCustomToolsOauthCallbackRoute
+  '/api/public/custom-tools/oauth/start': typeof ApiPublicCustomToolsOauthStartRoute
+  '/api/public/custom-tools/webhook/$toolId/$token': typeof ApiPublicCustomToolsWebhookToolIdTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -136,7 +172,11 @@ export interface FileRoutesById {
   '/notebooks/': typeof NotebooksIndexRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/custom-tools/secret': typeof ApiPublicCustomToolsSecretRoute
   '/api/public/google/callback': typeof ApiPublicGoogleCallbackRoute
+  '/api/public/custom-tools/oauth/callback': typeof ApiPublicCustomToolsOauthCallbackRoute
+  '/api/public/custom-tools/oauth/start': typeof ApiPublicCustomToolsOauthStartRoute
+  '/api/public/custom-tools/webhook/$toolId/$token': typeof ApiPublicCustomToolsWebhookToolIdTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -153,7 +193,11 @@ export interface FileRouteTypes {
     | '/notebooks/'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/custom-tools/secret'
     | '/api/public/google/callback'
+    | '/api/public/custom-tools/oauth/callback'
+    | '/api/public/custom-tools/oauth/start'
+    | '/api/public/custom-tools/webhook/$toolId/$token'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -168,7 +212,11 @@ export interface FileRouteTypes {
     | '/notebooks'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/custom-tools/secret'
     | '/api/public/google/callback'
+    | '/api/public/custom-tools/oauth/callback'
+    | '/api/public/custom-tools/oauth/start'
+    | '/api/public/custom-tools/webhook/$toolId/$token'
   id:
     | '__root__'
     | '/'
@@ -183,7 +231,11 @@ export interface FileRouteTypes {
     | '/notebooks/'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/custom-tools/secret'
     | '/api/public/google/callback'
+    | '/api/public/custom-tools/oauth/callback'
+    | '/api/public/custom-tools/oauth/start'
+    | '/api/public/custom-tools/webhook/$toolId/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -199,7 +251,11 @@ export interface RootRouteChildren {
   NotebooksIndexRoute: typeof NotebooksIndexRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
+  ApiPublicCustomToolsSecretRoute: typeof ApiPublicCustomToolsSecretRoute
   ApiPublicGoogleCallbackRoute: typeof ApiPublicGoogleCallbackRoute
+  ApiPublicCustomToolsOauthCallbackRoute: typeof ApiPublicCustomToolsOauthCallbackRoute
+  ApiPublicCustomToolsOauthStartRoute: typeof ApiPublicCustomToolsOauthStartRoute
+  ApiPublicCustomToolsWebhookToolIdTokenRoute: typeof ApiPublicCustomToolsWebhookToolIdTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -288,11 +344,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/custom-tools/secret': {
+      id: '/api/public/custom-tools/secret'
+      path: '/api/public/custom-tools/secret'
+      fullPath: '/api/public/custom-tools/secret'
+      preLoaderRoute: typeof ApiPublicCustomToolsSecretRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/google/callback': {
       id: '/api/public/google/callback'
       path: '/api/public/google/callback'
       fullPath: '/api/public/google/callback'
       preLoaderRoute: typeof ApiPublicGoogleCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/custom-tools/oauth/callback': {
+      id: '/api/public/custom-tools/oauth/callback'
+      path: '/api/public/custom-tools/oauth/callback'
+      fullPath: '/api/public/custom-tools/oauth/callback'
+      preLoaderRoute: typeof ApiPublicCustomToolsOauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/custom-tools/oauth/start': {
+      id: '/api/public/custom-tools/oauth/start'
+      path: '/api/public/custom-tools/oauth/start'
+      fullPath: '/api/public/custom-tools/oauth/start'
+      preLoaderRoute: typeof ApiPublicCustomToolsOauthStartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/custom-tools/webhook/$toolId/$token': {
+      id: '/api/public/custom-tools/webhook/$toolId/$token'
+      path: '/api/public/custom-tools/webhook/$toolId/$token'
+      fullPath: '/api/public/custom-tools/webhook/$toolId/$token'
+      preLoaderRoute: typeof ApiPublicCustomToolsWebhookToolIdTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -312,7 +396,13 @@ const rootRouteChildren: RootRouteChildren = {
   NotebooksIndexRoute: NotebooksIndexRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
+  ApiPublicCustomToolsSecretRoute: ApiPublicCustomToolsSecretRoute,
   ApiPublicGoogleCallbackRoute: ApiPublicGoogleCallbackRoute,
+  ApiPublicCustomToolsOauthCallbackRoute:
+    ApiPublicCustomToolsOauthCallbackRoute,
+  ApiPublicCustomToolsOauthStartRoute: ApiPublicCustomToolsOauthStartRoute,
+  ApiPublicCustomToolsWebhookToolIdTokenRoute:
+    ApiPublicCustomToolsWebhookToolIdTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
