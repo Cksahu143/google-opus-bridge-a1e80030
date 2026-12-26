@@ -1453,6 +1453,92 @@ export const TOOL_GUIDE: Record<string, { rw: "R" | "W"; status: string; service
     ],
     "description": "Change a contact's name, email or phone. Fields you omit are left unchanged; a provided list replaces that field."
   },
+  "custom_tools.call": {
+    "rw": "W",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug",
+      "operation",
+      "args"
+    ],
+    "description": "Run one operation of a custom tool with its arguments. Secrets are injected by the server and never shown."
+  },
+  "custom_tools.create": {
+    "rw": "W",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug",
+      "title",
+      "description",
+      "spec"
+    ],
+    "description": "Create a tool for a free public API from a declarative spec: baseUrl, auth, operations, optional oauth and webhook, and a free attestation with a note on the free tier."
+  },
+  "custom_tools.delete": {
+    "rw": "W",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug"
+    ],
+    "description": "Delete one custom tool, its webhook events and its secrets."
+  },
+  "custom_tools.get": {
+    "rw": "R",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug"
+    ],
+    "description": "Read one custom tool's full spec (secrets are never included)."
+  },
+  "custom_tools.list": {
+    "rw": "R",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [],
+    "description": "List this account's custom tools with their operations."
+  },
+  "custom_tools.oauth_start": {
+    "rw": "R",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug"
+    ],
+    "description": "Return a one-time link where the user connects their account for an OAuth-based custom tool."
+  },
+  "custom_tools.request_secret_link": {
+    "rw": "R",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug",
+      "name"
+    ],
+    "description": "Return a one-time link where the user types a secret such as an API key. Never ask the user to paste secrets into chat."
+  },
+  "custom_tools.webhook_events": {
+    "rw": "R",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug",
+      "limit"
+    ],
+    "description": "Read the most recent webhook events received for a custom tool."
+  },
+  "custom_tools.webhook_info": {
+    "rw": "R",
+    "status": "supported",
+    "service": "Custom tools",
+    "inputs": [
+      "slug"
+    ],
+    "description": "Return the URL that the vendor should POST events to for this tool."
+  },
   "daytona.archive_sandbox": {
     "rw": "W",
     "status": "requires-configuration",
