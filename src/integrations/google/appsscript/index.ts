@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { SCOPES } from "@/lib/nexus/scopes";
 import { defineAdapter, defineCapability } from "@/lib/nexus/types";
-import { unavailableCapability } from "@/lib/nexus/unsupported";
 
 const BASE = "https://script.googleapis.com/v1/projects";
 
@@ -18,7 +17,7 @@ export const appsScriptAdapter = defineAdapter({
   description: "Manage Apps Script projects — the escape hatch for APIs Google only exposes there.",
   status: "partial",
   statusNote:
-    "Project create/read/update work with the Apps Script API. Executing a script (scripts.run) additionally requires the script to be deployed as an API executable in a Cloud project that shares the OAuth client, so it is left as an explicit extension point rather than a silent failure.",
+    "Project create/read/update and deployment management work with the Apps Script API. Executing a function (scripts.run) requires the script to be deployed as an API executable in a Cloud project that shares the OAuth client; otherwise the call fails with a Google error.",
   docsUrl: "https://developers.google.com/apps-script/api/reference/rest",
   capabilities: [
     defineCapability({
@@ -69,13 +68,28 @@ export const appsScriptAdapter = defineAdapter({
           body: { files: input.files },
         }),
     }),
-    unavailableCapability({
+    defineCapability({
       id: "appsscript.run",
       title: "Execute a script function",
-      description: "Run a deployed Apps Script function and return its result.",
+      description:
+        "Run a function of a script deployed as an API executable and return its result. The script must share this connector's Cloud project.",
       implementation: "google-apps-script",
-      reason:
-        "scripts.run requires the script to be deployed as an API executable under the same Cloud project as this connector's OAuth client. Wire that deployment, then implement this capability in the appsscript adapter only.",
+      scopes: [SCOPES.scriptApp],
+      mutating: true,
+      input: z.object({
+        scriptId: z.string().min(1),
+        functionName: z.string().min(1),
+        parameters: z.array(z.unknown()).optional(),
+        devMode: z.boolean().default(false),
+      }),
+      run: (ctx, input) =>
+        ctx.api(`https://script.googleapis.com/v1/scripts/${encodeURIComponent(input.scriptId)}:run`, {
+          body: {
+            function: input.functionName,
+            devMode: input.devMode,
+            ...(input.parameters === undefined ? {} : { parameters: input.parameters }),
+          },
+        }),
     }),
     defineCapability({
       id: "appsscript.get_project",
