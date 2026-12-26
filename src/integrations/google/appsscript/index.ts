@@ -77,6 +77,158 @@ export const appsScriptAdapter = defineAdapter({
       reason:
         "scripts.run requires the script to be deployed as an API executable under the same Cloud project as this connector's OAuth client. Wire that deployment, then implement this capability in the appsscript adapter only.",
     }),
+    defineCapability({
+      id: "appsscript.get_project",
+      title: "Get script project metadata",
+      description: "Read an Apps Script project's title, parent and timestamps (not its files).",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      input: z.object({ scriptId: z.string().min(1) }),
+      run: (ctx, input) => ctx.api(`${BASE}/${encodeURIComponent(input.scriptId)}`),
+    }),
+    defineCapability({
+      id: "appsscript.update_project",
+      title: "Rename a script project",
+      description: "Change an Apps Script project's title.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      mutating: true,
+      input: z.object({ scriptId: z.string().min(1), title: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${encodeURIComponent(input.scriptId)}?updateMask=title`, {
+          method: "PATCH",
+          body: { title: input.title },
+        }),
+    }),
+    defineCapability({
+      id: "appsscript.list_versions",
+      title: "List script versions",
+      description: "List the immutable saved versions of an Apps Script project.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      input: z.object({
+        scriptId: z.string().min(1),
+        pageSize: z.number().int().min(1).max(50).default(50),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${encodeURIComponent(input.scriptId)}/versions?pageSize=${input.pageSize}`,
+        ),
+    }),
+    defineCapability({
+      id: "appsscript.create_version",
+      title: "Save a script version",
+      description: "Freeze the project's current files as a new numbered version.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      mutating: true,
+      input: z.object({ scriptId: z.string().min(1), description: z.string().optional() }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${encodeURIComponent(input.scriptId)}/versions`, {
+          body: { ...(input.description ? { description: input.description } : {}) },
+        }),
+    }),
+    defineCapability({
+      id: "appsscript.get_version",
+      title: "Get a script version",
+      description: "Read one saved version's metadata by version number.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      input: z.object({ scriptId: z.string().min(1), versionNumber: z.number().int().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${encodeURIComponent(input.scriptId)}/versions/${input.versionNumber}`),
+    }),
+    defineCapability({
+      id: "appsscript.list_deployments",
+      title: "List deployments",
+      description: "List the deployments (web apps, add-ons, API executables) of a project.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      input: z.object({
+        scriptId: z.string().min(1),
+        pageSize: z.number().int().min(1).max(50).default(50),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${encodeURIComponent(input.scriptId)}/deployments?pageSize=${input.pageSize}`,
+        ),
+    }),
+    defineCapability({
+      id: "appsscript.get_deployment",
+      title: "Get a deployment",
+      description: "Read one deployment of a project by deployment id.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      input: z.object({ scriptId: z.string().min(1), deploymentId: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${encodeURIComponent(input.scriptId)}/deployments/${encodeURIComponent(input.deploymentId)}`,
+        ),
+    }),
+    defineCapability({
+      id: "appsscript.create_deployment",
+      title: "Create a deployment",
+      description: "Create a deployment pinned to a saved version number.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      mutating: true,
+      input: z.object({
+        scriptId: z.string().min(1),
+        versionNumber: z.number().int().min(1),
+        description: z.string().optional(),
+        manifestFileName: z.string().default("appsscript"),
+      }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${encodeURIComponent(input.scriptId)}/deployments`, {
+          body: {
+            versionNumber: input.versionNumber,
+            manifestFileName: input.manifestFileName,
+            ...(input.description ? { description: input.description } : {}),
+          },
+        }),
+    }),
+    defineCapability({
+      id: "appsscript.update_deployment",
+      title: "Update a deployment",
+      description:
+        "Point an existing deployment at another saved version or change its description.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      mutating: true,
+      input: z.object({
+        scriptId: z.string().min(1),
+        deploymentId: z.string().min(1),
+        versionNumber: z.number().int().min(1),
+        description: z.string().optional(),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${encodeURIComponent(input.scriptId)}/deployments/${encodeURIComponent(input.deploymentId)}`,
+          {
+            method: "PUT",
+            body: {
+              deploymentConfig: {
+                versionNumber: input.versionNumber,
+                ...(input.description === undefined ? {} : { description: input.description }),
+              },
+            },
+          },
+        ),
+    }),
+    defineCapability({
+      id: "appsscript.delete_deployment",
+      title: "Delete a deployment",
+      description: "Delete one deployment of a project. The script's versions and files are kept.",
+      implementation: "google-apps-script",
+      scopes: [SCOPES.script],
+      mutating: true,
+      input: z.object({ scriptId: z.string().min(1), deploymentId: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${encodeURIComponent(input.scriptId)}/deployments/${encodeURIComponent(input.deploymentId)}`,
+          { method: "DELETE" },
+        ),
+    }),
   ],
 });
 
