@@ -5,6 +5,15 @@ import { defineAdapter, defineCapability } from "@/lib/nexus/types";
 
 const BASE = "https://chat.googleapis.com/v1";
 
+function spaceName(space: string): string {
+  return space.startsWith("spaces/") ? space : `spaces/${space}`;
+}
+
+/** Accepts `spaces/{s}/messages/{m}` or the bare `{s}/messages/{m}` form. */
+function messageName(message: string): string {
+  return message.startsWith("spaces/") ? message : `spaces/${message}`;
+}
+
 /** Google Chat API — https://developers.google.com/workspace/chat/api/reference/rest */
 export const chatAdapter = defineAdapter({
   service: "chat",
@@ -51,6 +60,48 @@ export const chatAdapter = defineAdapter({
         const name = input.space.startsWith("spaces/") ? input.space : `spaces/${input.space}`;
         return ctx.api(`${BASE}/${name}/messages`, { body: { text: input.text } });
       },
+    }),
+    defineCapability({
+      id: "chat.get_space",
+      title: "Get a Chat space",
+      description: "Read one Chat space or DM by id (spaces/{id}).",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatSpaces],
+      input: z.object({ space: z.string().min(1) }),
+      run: (ctx, input) => ctx.api(`${BASE}/${spaceName(input.space)}`),
+    }),
+    defineCapability({
+      id: "chat.get_message",
+      title: "Get a Chat message",
+      description: "Read one message by its full resource name (spaces/{id}/messages/{id}).",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatMessages],
+      input: z.object({ message: z.string().min(1) }),
+      run: (ctx, input) => ctx.api(`${BASE}/${messageName(input.message)}`),
+    }),
+    defineCapability({
+      id: "chat.update_message",
+      title: "Edit a Chat message",
+      description: "Change the text of a message the connected account posted.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatMessages],
+      mutating: true,
+      input: z.object({ message: z.string().min(1), text: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${messageName(input.message)}?updateMask=text`, {
+          method: "PATCH",
+          body: { text: input.text },
+        }),
+    }),
+    defineCapability({
+      id: "chat.delete_message",
+      title: "Delete a Chat message",
+      description: "Delete a message the connected account posted.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatMessages],
+      mutating: true,
+      input: z.object({ message: z.string().min(1) }),
+      run: (ctx, input) => ctx.api(`${BASE}/${messageName(input.message)}`, { method: "DELETE" }),
     }),
   ],
 });

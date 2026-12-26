@@ -23,6 +23,7 @@ export const SCOPES = {
   formsResponses: "https://www.googleapis.com/auth/forms.responses.readonly",
   script: "https://www.googleapis.com/auth/script.projects",
   youtubeReadonly: "https://www.googleapis.com/auth/youtube.readonly",
+  youtube: "https://www.googleapis.com/auth/youtube",
   classroomCourses: "https://www.googleapis.com/auth/classroom.courses.readonly",
   classroomRosters: "https://www.googleapis.com/auth/classroom.rosters.readonly",
   classroomCourseworkMe: "https://www.googleapis.com/auth/classroom.coursework.me.readonly",

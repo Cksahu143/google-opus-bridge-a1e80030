@@ -45,7 +45,156 @@ export const meetAdapter = defineAdapter({
       reason:
         "Google exposes no documented REST interface for in-meeting control; the Meet Add-ons SDK only runs inside the Meet client.",
     }),
+    defineCapability({
+      id: "meet.update_space",
+      title: "Update a Meet space",
+      description:
+        "Change who can join a Meet space (access type) or how people enter it. Only spaces created by this connector can be changed.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetings],
+      mutating: true,
+      input: z.object({
+        space: z.string().min(1),
+        accessType: z.enum(["OPEN", "TRUSTED", "RESTRICTED"]).optional(),
+        entryPointAccess: z.enum(["ALL", "CREATOR_APP_ONLY"]).optional(),
+      }),
+      run: (ctx, input) => {
+        const fields: string[] = [];
+        const config: Record<string, string> = {};
+        if (input.accessType !== undefined) {
+          config["accessType"] = input.accessType;
+          fields.push("config.accessType");
+        }
+        if (input.entryPointAccess !== undefined) {
+          config["entryPointAccess"] = input.entryPointAccess;
+          fields.push("config.entryPointAccess");
+        }
+        if (fields.length === 0) throw new Error("Provide accessType or entryPointAccess.");
+        return ctx.api(`${BASE}/${spaceName(input.space)}?updateMask=${fields.join(",")}`, {
+          method: "PATCH",
+          body: { config },
+        });
+      },
+    }),
+    defineCapability({
+      id: "meet.end_active_conference",
+      title: "End the active meeting",
+      description: "End the live conference in a Meet space that this connector created.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetings],
+      mutating: true,
+      input: z.object({ space: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${spaceName(input.space)}:endActiveConference`, { body: {} }),
+    }),
+    defineCapability({
+      id: "meet.list_conference_records",
+      title: "List conference records",
+      description:
+        "List past and current meetings (conference records) the account can see, optionally filtered (for example by space or start time).",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetingsReadonly],
+      input: z.object({
+        filter: z.string().optional(),
+        pageSize: z.number().int().min(1).max(100).default(25),
+      }),
+      run: (ctx, input) => {
+        const params = new URLSearchParams({ pageSize: String(input.pageSize) });
+        if (input.filter) params.set("filter", input.filter);
+        return ctx.api(`${BASE}/conferenceRecords?${params.toString()}`);
+      },
+    }),
+    defineCapability({
+      id: "meet.get_conference_record",
+      title: "Get a conference record",
+      description: "Read one conference record (a single meeting instance) by id.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetingsReadonly],
+      input: z.object({ conferenceRecordId: z.string().min(1) }),
+      run: (ctx, input) => ctx.api(`${BASE}/${conferenceName(input.conferenceRecordId)}`),
+    }),
+    defineCapability({
+      id: "meet.list_participants",
+      title: "List meeting participants",
+      description: "List who joined a conference record.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetingsReadonly],
+      input: z.object({
+        conferenceRecordId: z.string().min(1),
+        pageSize: z.number().int().min(1).max(100).default(100),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${conferenceName(input.conferenceRecordId)}/participants?pageSize=${input.pageSize}`,
+        ),
+    }),
+    defineCapability({
+      id: "meet.list_participant_sessions",
+      title: "List a participant's sessions",
+      description: "List the join and leave sessions of one participant in a conference record.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetingsReadonly],
+      input: z.object({
+        conferenceRecordId: z.string().min(1),
+        participantId: z.string().min(1),
+        pageSize: z.number().int().min(1).max(100).default(100),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${conferenceName(input.conferenceRecordId)}/participants/${encodeURIComponent(
+            input.participantId,
+          )}/participantSessions?pageSize=${input.pageSize}`,
+        ),
+    }),
+    defineCapability({
+      id: "meet.list_recordings",
+      title: "List meeting recordings",
+      description: "List the recordings produced for a conference record.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetingsReadonly],
+      input: z.object({ conferenceRecordId: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${conferenceName(input.conferenceRecordId)}/recordings`),
+    }),
+    defineCapability({
+      id: "meet.list_transcripts",
+      title: "List meeting transcripts",
+      description: "List the transcripts produced for a conference record.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetingsReadonly],
+      input: z.object({ conferenceRecordId: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${conferenceName(input.conferenceRecordId)}/transcripts`),
+    }),
+    defineCapability({
+      id: "meet.list_transcript_entries",
+      title: "Read transcript text",
+      description: "Read the spoken-text entries of one transcript, in order.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.meetingsReadonly],
+      input: z.object({
+        conferenceRecordId: z.string().min(1),
+        transcriptId: z.string().min(1),
+        pageSize: z.number().int().min(1).max(100).default(100),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${conferenceName(input.conferenceRecordId)}/transcripts/${encodeURIComponent(
+            input.transcriptId,
+          )}/entries?pageSize=${input.pageSize}`,
+        ),
+    }),
   ],
 });
+
+/** Accepts `spaces/{id}` or the bare id. */
+function spaceName(value: string): string {
+  return value.startsWith("spaces/") ? value : `spaces/${value}`;
+}
+
+/** Accepts `conferenceRecords/{id}` or the bare id. */
+function conferenceName(value: string): string {
+  return value.startsWith("conferenceRecords/") ? value : `conferenceRecords/${value}`;
+}
 
 export default meetAdapter;
