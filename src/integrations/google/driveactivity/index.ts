@@ -47,6 +47,40 @@ export const driveActivityAdapter = defineAdapter({
           },
         }),
     }),
+    defineCapability({
+      id: "driveactivity.query_filtered",
+      title: "Filtered Drive activity",
+      description:
+        "List Drive activity matching a Drive Activity filter expression (for example only edits or only permission changes), with paging.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.driveActivity],
+      input: z.object({
+        filter: z.string().optional().describe("Drive Activity filter, e.g. 'detail.action_detail_case:EDIT'"),
+        itemName: z.string().optional(),
+        ancestorName: z.string().optional(),
+        consolidationStrategy: z.enum(["none", "legacy"]).optional(),
+        pageSize: z.number().int().min(1).max(100).default(20),
+        pageToken: z.string().optional(),
+      }),
+      run: (ctx, input) =>
+        ctx.api(BASE, {
+          body: {
+            pageSize: input.pageSize,
+            ...(input.filter ? { filter: input.filter } : {}),
+            ...(input.itemName ? { itemName: input.itemName } : {}),
+            ...(input.ancestorName ? { ancestorName: input.ancestorName } : {}),
+            ...(input.pageToken ? { pageToken: input.pageToken } : {}),
+            ...(input.consolidationStrategy
+              ? {
+                  consolidationStrategy:
+                    input.consolidationStrategy === "legacy"
+                      ? { legacy: {} }
+                      : { none: {} },
+                }
+              : {}),
+          },
+        }),
+    }),
   ],
 });
 

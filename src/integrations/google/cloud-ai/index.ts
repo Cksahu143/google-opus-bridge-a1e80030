@@ -84,6 +84,113 @@ export const cloudAiAdapter = defineAdapter({
         return ctx.api(`https://documentai.googleapis.com/v1/projects/${encodeURIComponent(p)}/locations/${encodeURIComponent(input.location)}/processors/${encodeURIComponent(input.processorId)}:process`, { method: "POST", body: { rawDocument: { content: input.documentBase64, mimeType: input.mimeType }, ...(input.fieldMask ? { fieldMask: input.fieldMask } : {}) } });
       },
     }),
+    defineCapability({
+      id: "cloudai.detect_language",
+      title: "Detect text language",
+      description: "Detect the language of one or more strings with Cloud Translation.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ projectId: z.string().optional(), location: z.string().default("global"), contents: z.array(z.string()).min(1).max(100), mimeType: z.enum(["text/plain", "text/html"]).default("text/plain") }),
+      run: async (ctx, input) => {
+        const p = needProject(input.projectId);
+        return ctx.api(`https://translation.googleapis.com/v3/projects/${encodeURIComponent(p)}/locations/${encodeURIComponent(input.location)}:detectLanguage`, { method: "POST", body: { content: input.contents, mimeType: input.mimeType } });
+      },
+    }),
+    defineCapability({
+      id: "cloudai.list_translation_languages",
+      title: "List supported translation languages",
+      description: "List the languages Cloud Translation supports, optionally with display names in another language.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ projectId: z.string().optional(), location: z.string().default("global"), displayLanguageCode: z.string().optional() }),
+      run: async (ctx, input) => {
+        const p = needProject(input.projectId);
+        const query = input.displayLanguageCode ? `?${new URLSearchParams({ displayLanguageCode: input.displayLanguageCode })}` : "";
+        return ctx.api(`https://translation.googleapis.com/v3/projects/${encodeURIComponent(p)}/locations/${encodeURIComponent(input.location)}/supportedLanguages${query}`);
+      },
+    }),
+    defineCapability({
+      id: "cloudai.list_voices",
+      title: "List speech voices",
+      description: "List the Cloud Text-to-Speech voices available for a language.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ languageCode: z.string().optional() }),
+      run: async (ctx, input) => ctx.api(`https://texttospeech.googleapis.com/v1/voices${input.languageCode ? `?${new URLSearchParams({ languageCode: input.languageCode })}` : ""}`),
+    }),
+    defineCapability({
+      id: "cloudai.list_recognizers",
+      title: "List speech recognizers",
+      description: "List the Speech-to-Text v2 recognizers configured in a project.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ projectId: z.string().optional(), location: z.string().default("global") }),
+      run: async (ctx, input) => {
+        const p = needProject(input.projectId);
+        return ctx.api(`https://speech.googleapis.com/v2/projects/${encodeURIComponent(p)}/locations/${encodeURIComponent(input.location)}/recognizers`);
+      },
+    }),
+    defineCapability({
+      id: "cloudai.batch_transcribe",
+      title: "Transcribe long audio from Cloud Storage",
+      description: "Start a Speech-to-Text v2 batch job for audio files in Cloud Storage (gs:// URIs). Returns a long-running operation to check later.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      mutating: true,
+      input: z.object({ projectId: z.string().optional(), location: z.string().default("us"), recognizer: z.string().default("_"), audioUris: z.array(z.string().regex(/^gs:\/\//, "Expected a gs:// URI")).min(1).max(15), languageCodes: z.array(z.string()).min(1).max(10).default(["en-US"]), model: z.string().default("long") }),
+      run: async (ctx, input) => {
+        const p = needProject(input.projectId);
+        return ctx.api(`https://speech.googleapis.com/v2/projects/${encodeURIComponent(p)}/locations/${encodeURIComponent(input.location)}/recognizers/${encodeURIComponent(input.recognizer)}:batchRecognize`, { method: "POST", body: { files: input.audioUris.map((uri) => ({ uri })), config: { autoDecodingConfig: {}, languageCodes: input.languageCodes, model: input.model }, recognitionOutputConfig: { inlineResponseConfig: {} } } });
+      },
+    }),
+    defineCapability({
+      id: "cloudai.analyze_entities",
+      title: "Find entities in text",
+      description: "Find people, places, organizations and other entities in text with Cloud Natural Language.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ text: z.string().min(1), languageCode: z.string().optional() }),
+      run: async (ctx, input) => ctx.api("https://language.googleapis.com/v2/documents:analyzeEntities", { method: "POST", body: { document: { type: "PLAIN_TEXT", content: input.text, ...(input.languageCode ? { languageCode: input.languageCode } : {}) }, encodingType: "UTF8" } }),
+    }),
+    defineCapability({
+      id: "cloudai.analyze_syntax",
+      title: "Analyze text syntax",
+      description: "Break text into tokens with parts of speech and dependency info using Cloud Natural Language.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ text: z.string().min(1), languageCode: z.string().optional() }),
+      run: async (ctx, input) => ctx.api("https://language.googleapis.com/v2/documents:analyzeSyntax", { method: "POST", body: { document: { type: "PLAIN_TEXT", content: input.text, ...(input.languageCode ? { languageCode: input.languageCode } : {}) }, encodingType: "UTF8" } }),
+    }),
+    defineCapability({
+      id: "cloudai.classify_text",
+      title: "Classify text into topics",
+      description: "Assign content categories to text with Cloud Natural Language.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ text: z.string().min(1), languageCode: z.string().optional() }),
+      run: async (ctx, input) => ctx.api("https://language.googleapis.com/v2/documents:classifyText", { method: "POST", body: { document: { type: "PLAIN_TEXT", content: input.text, ...(input.languageCode ? { languageCode: input.languageCode } : {}) } } }),
+    }),
+    defineCapability({
+      id: "cloudai.moderate_text",
+      title: "Check text for unsafe content",
+      description: "Score text against safety categories with Cloud Natural Language moderation.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ text: z.string().min(1), languageCode: z.string().optional() }),
+      run: async (ctx, input) => ctx.api("https://language.googleapis.com/v2/documents:moderateText", { method: "POST", body: { document: { type: "PLAIN_TEXT", content: input.text, ...(input.languageCode ? { languageCode: input.languageCode } : {}) } } }),
+    }),
+    defineCapability({
+      id: "cloudai.list_document_processors",
+      title: "List Document AI processors",
+      description: "List the Document AI processors set up in a project and location.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.cloudPlatform],
+      input: z.object({ projectId: z.string().optional(), location: z.string().default("us") }),
+      run: async (ctx, input) => {
+        const p = needProject(input.projectId);
+        return ctx.api(`https://documentai.googleapis.com/v1/projects/${encodeURIComponent(p)}/locations/${encodeURIComponent(input.location)}/processors`);
+      },
+    }),
   ],
 });
 
