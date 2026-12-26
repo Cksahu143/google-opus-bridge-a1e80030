@@ -70,6 +70,36 @@ export const contactsAdapter = defineAdapter({
         }),
     }),
     defineCapability({
+      id: "contacts.list_other",
+      title: "List other contacts",
+      description: "List 'Other contacts' (people you interacted with but did not save).",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.contactsOtherReadonly],
+      input: z.object({ maxResults: z.number().int().min(1).max(1000).default(50) }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/otherContacts?pageSize=${input.maxResults}&readMask=${PERSON_FIELDS}`,
+        ),
+    }),
+    defineCapability({
+      id: "contacts.list_directory",
+      title: "List directory people",
+      description:
+        "List people in the signed-in Google Workspace domain directory (requires a Workspace account).",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.directoryReadonly],
+      input: z.object({ maxResults: z.number().int().min(1).max(200).default(50) }),
+      run: (ctx, input) => {
+        const params = new URLSearchParams({
+          readMask: PERSON_FIELDS,
+          pageSize: String(input.maxResults),
+        });
+        params.append("sources", "DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE");
+        params.append("sources", "DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT");
+        return ctx.api(`${BASE}/people:listDirectoryPeople?${params.toString()}`);
+      },
+    }),
+    defineCapability({
       id: "contacts.get",
       title: "Get a contact",
       description: "Read one contact by resource name (people/{id}).",

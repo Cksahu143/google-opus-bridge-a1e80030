@@ -62,6 +62,71 @@ export const chatAdapter = defineAdapter({
       },
     }),
     defineCapability({
+      id: "chat.create_space",
+      title: "Create a Chat space",
+      description: "Create a named Chat space (SPACE type) for the connected user.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatSpacesWrite],
+      mutating: true,
+      input: z.object({
+        displayName: z.string().min(1).max(128),
+        externalUserAllowed: z.boolean().optional(),
+      }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/spaces`, {
+          body: {
+            spaceType: "SPACE",
+            displayName: input.displayName,
+            ...(input.externalUserAllowed === undefined
+              ? {}
+              : { externalUserAllowed: input.externalUserAllowed }),
+          },
+        }),
+    }),
+    defineCapability({
+      id: "chat.list_memberships",
+      title: "List space members",
+      description: "List the memberships of a Chat space (spaces/{id}).",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatMembershipsReadonly],
+      input: z.object({
+        space: z.string().min(1),
+        maxResults: z.number().int().min(1).max(100).default(50),
+      }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${spaceName(input.space)}/members?pageSize=${input.maxResults}`),
+    }),
+    defineCapability({
+      id: "chat.create_membership",
+      title: "Add a member to a space",
+      description: "Add a human user (users/{id} or email) to a Chat space.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatMemberships],
+      mutating: true,
+      input: z.object({ space: z.string().min(1), user: z.string().min(1) }),
+      run: (ctx, input) => {
+        const user = input.user.startsWith("users/") ? input.user : `users/${input.user}`;
+        return ctx.api(`${BASE}/${spaceName(input.space)}/members`, {
+          body: { member: { name: user, type: "HUMAN" } },
+        });
+      },
+    }),
+    defineCapability({
+      id: "chat.delete_membership",
+      title: "Remove a member from a space",
+      description: "Delete one membership (spaces/{id}/members/{id}) from a Chat space.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.chatMemberships],
+      mutating: true,
+      input: z.object({ membership: z.string().min(1) }),
+      run: (ctx, input) => {
+        const name = input.membership.startsWith("spaces/")
+          ? input.membership
+          : `spaces/${input.membership}`;
+        return ctx.api(`${BASE}/${name}`, { method: "DELETE" });
+      },
+    }),
+    defineCapability({
       id: "chat.get_space",
       title: "Get a Chat space",
       description: "Read one Chat space or DM by id (spaces/{id}).",
