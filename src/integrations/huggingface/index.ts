@@ -1,7 +1,54 @@
 import { z } from "zod";
 
 import { huggingfaceInferBinary } from "@/lib/nexus/huggingface.server";
+import { NexusError } from "@/lib/nexus/errors";
 import { defineAdapter, defineCapability } from "@/lib/nexus/types";
+
+const HF_ROUTER = "https://router.huggingface.co";
+const HF_HUB = "https://huggingface.co/api";
+
+/**
+ * JSON call to Hugging Face. The Hub read endpoints work without a token, so
+ * the token is attached only when one is configured. Inference calls require it.
+ */
+async function hfJson<T>(
+  url: string,
+  opts: { method?: string; body?: unknown; requireToken?: boolean; query?: Record<string, string | number | boolean | undefined> } = {},
+): Promise<T> {
+  const token = process.env["HUGGINGFACE_API_TOKEN"]?.trim();
+  if (opts.requireToken && !token) {
+    throw new NexusError(
+      "huggingface_not_configured",
+      "This capability needs a Hugging Face access token. Create a free one at https://huggingface.co/settings/tokens and set it as HUGGINGFACE_API_TOKEN in the deployment's environment secrets.",
+      503,
+    );
+  }
+  const target = new URL(url);
+  for (const [key, value] of Object.entries(opts.query ?? {})) {
+    if (value !== undefined) target.searchParams.set(key, String(value));
+  }
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (token) headers["authorization"] = `Bearer ${token}`;
+  const response = await fetch(target, {
+    method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
+    headers,
+    ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+  });
+  const text = await response.text();
+  let payload: unknown = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = text;
+  }
+  if (!response.ok) {
+    const message =
+      (payload as { error?: string } | null)?.error ??
+      (typeof payload === "string" && payload ? payload : `Hugging Face HTTP ${response.status}`);
+    throw new NexusError("huggingface_error", String(message), response.status === 401 || response.status === 403 ? response.status : 502);
+  }
+  return payload as T;
+}
 
 /**
  * Hugging Face Inference API — the genuinely free-tier option in this
@@ -68,6 +115,106 @@ export const huggingfaceAdapter = defineAdapter({
         });
         return { output: result };
       },
+    }),
+    defineCapability({
+      id: "huggingface.chat",
+      title: "Chat with a language model (free tier)",
+      description:
+        "Send a chat conversation to a hosted language model through Hugging Face's OpenAI-compatible router and get the reply. Only works for models a provider currently serves.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        model: z.string().min(1).describe("e.g. 'meta-llama/Llama-3.1-8B-Instruct'"),
+        messages: z
+          .array(
+            z.object({
+              role: z.enum(["system", "user", "assistant"]),
+              content: z.string(),
+            }),
+          )
+          .min(1),
+        maxTokens: z.number().int().min(1).max(4096).default(512),
+        temperature: z.number().min(0).max(2).optional(),
+      }),
+      run: (_ctx, input) =>
+        hfJson<Record<string, unknown>>(`${HF_ROUTER}/v1/chat/completions`, {
+          requireToken: true,
+          body: {
+            model: input.model,
+            messages: input.messages,
+            max_tokens: input.maxTokens,
+            ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+          },
+        }),
+    }),
+    defineCapability({
+      id: "huggingface.embed",
+      title: "Create text embeddings (free tier)",
+      description:
+        "Turn one or more texts into embedding vectors with a feature-extraction model, for search or similarity.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        model: z.string().min(1).describe("e.g. 'sentence-transformers/all-MiniLM-L6-v2'"),
+        inputs: z.array(z.string().min(1)).min(1).max(64),
+      }),
+      run: (_ctx, input) =>
+        hfJson<unknown>(
+          `${HF_ROUTER}/hf-inference/models/${input.model}/pipeline/feature-extraction`,
+          { requireToken: true, body: { inputs: input.inputs } },
+        ),
+    }),
+    defineCapability({
+      id: "huggingface.search_models",
+      title: "Search Hugging Face models",
+      description:
+        "Search the Hugging Face Hub for models by keyword, optionally filtered by pipeline task (e.g. text-to-image).",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        search: z.string().min(1),
+        pipelineTag: z.string().optional().describe("e.g. 'text-to-image', 'feature-extraction'"),
+        limit: z.number().int().min(1).max(100).default(20),
+      }),
+      run: (_ctx, input) =>
+        hfJson<unknown>(`${HF_HUB}/models`, {
+          method: "GET",
+          query: { search: input.search, pipeline_tag: input.pipelineTag, limit: input.limit },
+        }),
+    }),
+    defineCapability({
+      id: "huggingface.get_model_info",
+      title: "Get Hugging Face model info",
+      description: "Get a model's metadata from the Hub: tags, pipeline task, downloads, likes and files.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({ modelId: z.string().min(1).describe("e.g. 'stabilityai/stable-diffusion-xl-base-1.0'") }),
+      run: (_ctx, input) => hfJson<unknown>(`${HF_HUB}/models/${input.modelId}`, { method: "GET" }),
+    }),
+    defineCapability({
+      id: "huggingface.search_datasets",
+      title: "Search Hugging Face datasets",
+      description: "Search the Hugging Face Hub for datasets by keyword.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        search: z.string().min(1),
+        limit: z.number().int().min(1).max(100).default(20),
+      }),
+      run: (_ctx, input) =>
+        hfJson<unknown>(`${HF_HUB}/datasets`, {
+          method: "GET",
+          query: { search: input.search, limit: input.limit },
+        }),
+    }),
+    defineCapability({
+      id: "huggingface.get_dataset_info",
+      title: "Get Hugging Face dataset info",
+      description: "Get a dataset's metadata from the Hub: tags, downloads, likes and files.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({ datasetId: z.string().min(1).describe("e.g. 'stanfordnlp/imdb'") }),
+      run: (_ctx, input) => hfJson<unknown>(`${HF_HUB}/datasets/${input.datasetId}`, { method: "GET" }),
     }),
   ],
 });

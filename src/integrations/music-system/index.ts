@@ -287,6 +287,79 @@ export const musicSystemAdapter = defineAdapter({
         };
       },
     }),
+    defineCapability({
+      id: "music_system.generate_scale",
+      title: "Generate a scale",
+      description:
+        "Returns the notes of a scale or mode (major, natural minor, dorian, mixolydian, major or minor pentatonic, blues) starting from a root, one octave, as note names and MIDI numbers.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        key: z.string().default("C4").describe("Root note, e.g. 'C4', 'D3', 'F#4'"),
+        scale: z
+          .enum(["major", "natural-minor", "dorian", "mixolydian", "major-pentatonic", "minor-pentatonic", "blues"])
+          .default("major"),
+      }),
+      run: async (_ctx, input) => {
+        const SCALE_INTERVALS: Record<string, number[]> = {
+          major: [0, 2, 4, 5, 7, 9, 11],
+          "natural-minor": [0, 2, 3, 5, 7, 8, 10],
+          dorian: [0, 2, 3, 5, 7, 9, 10],
+          mixolydian: [0, 2, 4, 5, 7, 9, 10],
+          "major-pentatonic": [0, 2, 4, 7, 9],
+          "minor-pentatonic": [0, 3, 5, 7, 10],
+          blues: [0, 3, 5, 6, 7, 10],
+        };
+        const intervals = SCALE_INTERVALS[input.scale];
+        if (!intervals) throw new Error(`Unknown scale: ${input.scale}`);
+        const rootMidi = keyToRootMidi(input.key);
+        const notes = [...intervals, 12].map((step) => {
+          const midi = rootMidi + step;
+          return { note: midiToNote(midi), midi };
+        });
+        return { scale: input.scale, root: input.key, notes };
+      },
+    }),
+    defineCapability({
+      id: "music_system.generate_chord_voicing",
+      title: "Generate a chord voicing",
+      description:
+        "Returns the notes of one chord (major, minor, diminished, augmented, dominant 7, major 7, minor 7) from a root, in a chosen inversion and octave, as note names and MIDI numbers.",
+      implementation: "google-rest-api",
+      scopes: [],
+      input: z.object({
+        root: z.string().default("C4").describe("Root note, e.g. 'C4', 'G3'"),
+        quality: z
+          .enum(["major", "minor", "diminished", "augmented", "dominant7", "major7", "minor7"])
+          .default("major"),
+        inversion: z.number().int().min(0).max(3).default(0),
+      }),
+      run: async (_ctx, input) => {
+        const CHORD_INTERVALS: Record<string, number[]> = {
+          major: [0, 4, 7],
+          minor: [0, 3, 7],
+          diminished: [0, 3, 6],
+          augmented: [0, 4, 8],
+          dominant7: [0, 4, 7, 10],
+          major7: [0, 4, 7, 11],
+          minor7: [0, 3, 7, 10],
+        };
+        const intervals = CHORD_INTERVALS[input.quality];
+        if (!intervals) throw new Error(`Unknown quality: ${input.quality}`);
+        const rootMidi = keyToRootMidi(input.root);
+        // Inversion: move the lowest n notes up an octave, keeping the chord's order otherwise.
+        const stacked = intervals.map((step) => rootMidi + step);
+        const inverted = stacked.map((midi, i) =>
+          i < input.inversion ? midi + 12 : midi,
+        );
+        const voiced = [...inverted].sort((a, b) => a - b);
+        return {
+          quality: input.quality,
+          inversion: input.inversion,
+          notes: voiced.map((midi) => ({ note: midiToNote(midi), midi })),
+        };
+      },
+    }),
   ],
 });
 
