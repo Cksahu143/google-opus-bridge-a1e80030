@@ -20,7 +20,8 @@ export const slidesAdapter = defineAdapter({
   label: "Google Slides",
   description: "Create presentations, add slides and read slide text with the official Slides API.",
   status: "supported",
-  statusNote: "Official Slides API v1 (create, read text, add titled slides, replace text).",
+  statusNote:
+    "Official Slides API v1 (create, get presentation and pages, thumbnails, batchUpdate for slides, shapes, text, images and other page elements).",
   docsUrl: "https://developers.google.com/workspace/slides/api/reference/rest",
   capabilities: [
     defineCapability({
@@ -92,9 +93,7 @@ export const slidesAdapter = defineAdapter({
                   ],
                 },
               },
-              ...(input.title
-                ? [{ insertText: { objectId: titleId, text: input.title } }]
-                : []),
+              ...(input.title ? [{ insertText: { objectId: titleId, text: input.title } }] : []),
               ...(input.body ? [{ insertText: { objectId: bodyId, text: input.body } }] : []),
             ],
           },
@@ -126,6 +125,80 @@ export const slidesAdapter = defineAdapter({
               },
             ],
           },
+        }),
+    }),
+    defineCapability({
+      id: "slides.get_presentation",
+      title: "Get full presentation",
+      description:
+        "Get the full Slides API presentation resource: page size, masters, layouts, slides and every page element with its objectId. Use it to find ids before calling slides.batch_update. Optionally pass a 'fields' mask to limit the response.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.presentations],
+      input: z.object({
+        presentationId: z.string().min(1),
+        fields: z.string().min(1).optional(),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${input.presentationId}${
+            input.fields ? `?fields=${encodeURIComponent(input.fields)}` : ""
+          }`,
+        ),
+    }),
+    defineCapability({
+      id: "slides.get_page",
+      title: "Get a slide or page",
+      description:
+        "Get one page (slide, layout, master or notes page) by its objectId, including all of its page elements with their positions and styles.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.presentations],
+      input: z.object({ presentationId: z.string().min(1), pageObjectId: z.string().min(1) }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${input.presentationId}/pages/${encodeURIComponent(input.pageObjectId)}`),
+    }),
+    defineCapability({
+      id: "slides.get_thumbnail",
+      title: "Get a slide thumbnail",
+      description:
+        "Get a rendered thumbnail image of one page. Returns a short-lived contentUrl to the image (PNG by default).",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.presentations],
+      input: z.object({
+        presentationId: z.string().min(1),
+        pageObjectId: z.string().min(1),
+        mimeType: z.enum(["PNG"]).default("PNG"),
+        thumbnailSize: z.enum(["SMALL", "MEDIUM", "LARGE"]).default("MEDIUM"),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${input.presentationId}/pages/${encodeURIComponent(input.pageObjectId)}/thumbnail?${new URLSearchParams(
+            {
+              "thumbnailProperties.mimeType": input.mimeType,
+              "thumbnailProperties.thumbnailSize": input.thumbnailSize,
+            },
+          ).toString()}`,
+        ),
+    }),
+    defineCapability({
+      id: "slides.batch_update",
+      title: "Edit presentation (batchUpdate)",
+      description:
+        "Apply a batchUpdate to a Google Slides presentation with a full 'requests' array. Covers creating and duplicating slides (createSlide, duplicateObject), shapes and text boxes (createShape, insertText, deleteText, updateTextStyle, updateParagraphStyle), images (createImage), tables (createTable), lines (createLine), videos, speaker notes, page background and properties (updatePageProperties), reordering (updateSlidesPosition), and deleting any object (deleteObject). Pass each request exactly as the Slides API describes it, e.g. { createSlide: { slideLayoutReference: { predefinedLayout: 'BLANK' } } }. Use slides.get_presentation or slides.get_page first to read objectIds.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.presentations],
+      mutating: true,
+      input: z.object({
+        presentationId: z.string().min(1),
+        requests: z.array(z.record(z.unknown())).min(1),
+        writeControl: z
+          .object({ requiredRevisionId: z.string().min(1) })
+          .passthrough()
+          .optional(),
+      }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${input.presentationId}:batchUpdate`, {
+          method: "POST",
+          body: { requests: input.requests, writeControl: input.writeControl },
         }),
     }),
   ],
