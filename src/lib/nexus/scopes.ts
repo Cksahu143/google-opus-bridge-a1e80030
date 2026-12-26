@@ -7,6 +7,7 @@ export const SCOPES = {
   gmailSend: "https://www.googleapis.com/auth/gmail.send",
   gmailModify: "https://www.googleapis.com/auth/gmail.modify",
   gmailCompose: "https://www.googleapis.com/auth/gmail.compose",
+  gmailFull: "https://mail.google.com/",
   drive: "https://www.googleapis.com/auth/drive",
   documents: "https://www.googleapis.com/auth/documents",
   spreadsheets: "https://www.googleapis.com/auth/spreadsheets",
