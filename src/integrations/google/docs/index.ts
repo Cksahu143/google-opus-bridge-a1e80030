@@ -32,7 +32,8 @@ export const docsAdapter = defineAdapter({
   label: "Google Docs",
   description: "Create documents and read or edit their content with the official Docs API.",
   status: "supported",
-  statusNote: "Official Docs API v1 (create, read text, insert text, find & replace).",
+  statusNote:
+    "Official Docs API v1 (create, get, batchUpdate for text, styles, tables, images and more, plus read and find & replace helpers).",
   docsUrl: "https://developers.google.com/workspace/docs/api/reference/rest",
   capabilities: [
     defineCapability({
@@ -53,9 +54,7 @@ export const docsAdapter = defineAdapter({
         if (input.content) {
           await ctx.api(`${BASE}/${doc.documentId}:batchUpdate`, {
             body: {
-              requests: [
-                { insertText: { location: { index: 1 }, text: input.content } },
-              ],
+              requests: [{ insertText: { location: { index: 1 }, text: input.content } }],
             },
           });
         }
@@ -136,6 +135,54 @@ export const docsAdapter = defineAdapter({
               },
             ],
           },
+        }),
+    }),
+    defineCapability({
+      id: "docs.get",
+      title: "Get full document",
+      description:
+        "Get the full Docs API document resource, including element start/end indexes, styles, tables, lists, headers, footers and named ranges. Use it to find indexes before calling docs.batch_update.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.documents],
+      input: z.object({
+        documentId: z.string().min(1),
+        suggestionsViewMode: z
+          .enum([
+            "SUGGESTIONS_INLINE",
+            "PREVIEW_SUGGESTIONS_ACCEPTED",
+            "PREVIEW_WITHOUT_SUGGESTIONS",
+          ])
+          .optional(),
+      }),
+      run: (ctx, input) =>
+        ctx.api(
+          `${BASE}/${input.documentId}${
+            input.suggestionsViewMode
+              ? `?suggestionsViewMode=${encodeURIComponent(input.suggestionsViewMode)}`
+              : ""
+          }`,
+        ),
+    }),
+    defineCapability({
+      id: "docs.batch_update",
+      title: "Edit document (batchUpdate)",
+      description:
+        "Apply a batchUpdate to a Google Doc with a full 'requests' array. Covers inserting and deleting text (insertText, deleteContentRange), paragraph and text styles (updateTextStyle, updateParagraphStyle), lists (createParagraphBullets), tables (insertTable, insertTableRow, updateTableCellStyle), images (insertInlineImage), page and section breaks, headers and footers, named ranges, and replaceAllText. Pass each request exactly as the Docs API describes it, e.g. { insertText: { location: { index: 1 }, text: 'Hello' } }. Indexes start at 1 for the body; call docs.get first to read current indexes.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.documents],
+      mutating: true,
+      input: z.object({
+        documentId: z.string().min(1),
+        requests: z.array(z.record(z.unknown())).min(1),
+        writeControl: z
+          .object({ requiredRevisionId: z.string().min(1) })
+          .passthrough()
+          .optional(),
+      }),
+      run: (ctx, input) =>
+        ctx.api(`${BASE}/${input.documentId}:batchUpdate`, {
+          method: "POST",
+          body: { requests: input.requests, writeControl: input.writeControl },
         }),
     }),
   ],
