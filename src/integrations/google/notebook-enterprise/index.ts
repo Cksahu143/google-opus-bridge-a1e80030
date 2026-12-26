@@ -82,6 +82,26 @@ export const notebookEnterpriseAdapter = defineAdapter({
       input: z.object({ projectId: z.string().optional(), location: z.string().default("global"), notebookId: z.string().min(1), audioOverviewId: z.string().default("default") }),
       run: async (ctx, input) => { const p = requireProject(input.projectId); return ctx.api(`https://${endpoint(input.location)}/v1alpha/${parent(p, input.location)}/notebooks/${encodeURIComponent(input.notebookId)}/audioOverviews/${encodeURIComponent(input.audioOverviewId)}`, { method: "DELETE" }); },
     }),
+    defineCapability({
+      id: "notebook_enterprise.batch_delete",
+      title: "Delete enterprise notebooks",
+      description: "Delete several Gemini Notebook Enterprise notebooks in one call. Pass their full resource names.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.discoveryEngineReadWrite],
+      mutating: true,
+      input: z.object({ projectId: z.string().optional(), location: z.string().default("global"), names: z.array(z.string().min(1)).min(1).max(100) }),
+      run: async (ctx, input) => { const p = requireProject(input.projectId); return ctx.api(`https://${endpoint(input.location)}/v1alpha/${parent(p, input.location)}/notebooks:batchDelete`, { method: "POST", body: { names: input.names } }); },
+    }),
+    defineCapability({
+      id: "notebook_enterprise.share",
+      title: "Share an enterprise notebook",
+      description: "Share a Gemini Notebook Enterprise notebook. The request body is passed through to the API unchanged.",
+      implementation: "google-rest-api",
+      scopes: [SCOPES.discoveryEngineReadWrite],
+      mutating: true,
+      input: z.object({ projectId: z.string().optional(), location: z.string().default("global"), notebookId: z.string().min(1), body: z.record(z.string(), z.unknown()) }),
+      run: async (ctx, input) => { const p = requireProject(input.projectId); return ctx.api(`https://${endpoint(input.location)}/v1alpha/${parent(p, input.location)}/notebooks/${encodeURIComponent(input.notebookId)}:share`, { method: "POST", body: input.body }); },
+    }),
   ],
 });
 

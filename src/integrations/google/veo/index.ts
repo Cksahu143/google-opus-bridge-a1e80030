@@ -239,6 +239,27 @@ export const veoAdapter = defineAdapter({
       run: (ctx, input) => resolveJob(ctx, input.jobId),
     }),
     defineCapability({
+      id: "video.cancel",
+      title: "Cancel a video job",
+      description:
+        "Ask Veo to cancel a running video generation and mark the Nexus job as failed. Finished clips are not affected.",
+      implementation: "gemini-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({ jobId: z.string().min(1) }),
+      run: async (ctx, input) => {
+        const job = await getJob(ctx.userId, input.jobId);
+        if (!job) throw new NexusError("job_not_found", `No video job ${input.jobId} for this account.`, 404);
+        if (job.status === "completed" || job.status === "failed") return publicJob(job);
+        if (job.operation_name) {
+          await geminiJson(`${job.operation_name}:cancel`, { method: "POST", body: {} });
+        }
+        return publicJob(
+          await updateJob(job.id, { status: "failed", errorMessage: "Cancelled by the user" }),
+        );
+      },
+    }),
+    defineCapability({
       id: "video.list_jobs",
       title: "List video jobs",
       description: "List recent video generation jobs for the connected account.",

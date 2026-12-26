@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { NexusError } from "@/lib/nexus/errors";
+import { geminiJson } from "@/lib/nexus/gemini.server";
 import { defineAdapter, defineCapability } from "@/lib/nexus/types";
 import { unavailableCapability } from "@/lib/nexus/unsupported";
 
@@ -108,6 +109,146 @@ export const geminiAdapter = defineAdapter({
         if (!image) throw new NexusError("gemini_no_image", "Gemini returned no image data", 502);
         return { model: input.model, mimeType: image.mimeType, base64Length: image.data.length, base64: image.data };
       },
+    }),
+    defineCapability({
+      id: "gemini.generate_json",
+      title: "Generate structured JSON with Gemini",
+      description:
+        "Run a prompt through a Gemini model and return the reply parsed as JSON. Optionally constrain the shape with a schema.",
+      implementation: "gemini-api",
+      scopes: [],
+      input: z.object({
+        prompt: z.string().min(1),
+        model: z.string().default("gemini-2.5-flash"),
+        schema: z.record(z.string(), z.unknown()).optional(),
+      }),
+      run: async (_ctx, input) => {
+        const result = await geminiJson<{ candidates?: { content?: { parts?: { text?: string }[] } }[] }>(
+          `models/${input.model}:generateContent`,
+          {
+            body: {
+              contents: [{ role: "user", parts: [{ text: input.prompt }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                ...(input.schema ? { responseSchema: input.schema } : {}),
+              },
+            },
+          },
+        );
+        const text = (result.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? "").join("");
+        try {
+          return { model: input.model, json: JSON.parse(text) as unknown };
+        } catch {
+          throw new NexusError("gemini_invalid_json", "Gemini did not return valid JSON.", 502);
+        }
+      },
+    }),
+    defineCapability({
+      id: "gemini.grounded_search",
+      title: "Answer with Google Search grounding",
+      description:
+        "Ask a Gemini model a question grounded in live Google Search results. Returns the answer and the grounding metadata with its sources.",
+      implementation: "gemini-api",
+      scopes: [],
+      input: z.object({
+        prompt: z.string().min(1),
+        model: z.string().default("gemini-2.5-flash"),
+      }),
+      run: async (_ctx, input) => {
+        const result = await geminiJson<{
+          candidates?: {
+            content?: { parts?: { text?: string }[] };
+            groundingMetadata?: unknown;
+          }[];
+        }>(`models/${input.model}:generateContent`, {
+          body: {
+            contents: [{ role: "user", parts: [{ text: input.prompt }] }],
+            tools: [{ google_search: {} }],
+          },
+        });
+        const candidate = result.candidates?.[0];
+        const text = (candidate?.content?.parts ?? []).map((part) => part.text ?? "").join("");
+        return { model: input.model, text, groundingMetadata: candidate?.groundingMetadata ?? null };
+      },
+    }),
+    defineCapability({
+      id: "gemini.count_tokens",
+      title: "Count tokens",
+      description: "Count how many tokens a prompt would use on a Gemini model before running it.",
+      implementation: "gemini-api",
+      scopes: [],
+      input: z.object({
+        prompt: z.string().min(1),
+        model: z.string().default("gemini-2.5-flash"),
+      }),
+      run: async (_ctx, input) =>
+        geminiJson(`models/${input.model}:countTokens`, {
+          body: { contents: [{ role: "user", parts: [{ text: input.prompt }] }] },
+        }),
+    }),
+    defineCapability({
+      id: "gemini.embed_text",
+      title: "Embed text",
+      description: "Return the embedding vector for a piece of text from a Gemini embedding model.",
+      implementation: "gemini-api",
+      scopes: [],
+      input: z.object({
+        text: z.string().min(1),
+        model: z.string().default("gemini-embedding-001"),
+        taskType: z
+          .enum([
+            "RETRIEVAL_QUERY",
+            "RETRIEVAL_DOCUMENT",
+            "SEMANTIC_SIMILARITY",
+            "CLASSIFICATION",
+            "CLUSTERING",
+          ])
+          .optional(),
+      }),
+      run: async (_ctx, input) =>
+        geminiJson(`models/${input.model}:embedContent`, {
+          body: {
+            content: { parts: [{ text: input.text }] },
+            ...(input.taskType ? { taskType: input.taskType } : {}),
+          },
+        }),
+    }),
+    defineCapability({
+      id: "gemini.list_models",
+      title: "List Gemini models",
+      description: "List the Gemini models available to this API key, with their supported methods.",
+      implementation: "gemini-api",
+      scopes: [],
+      input: z.object({ pageSize: z.number().int().min(1).max(1000).default(100) }),
+      run: async (_ctx, input) => geminiJson(`models?pageSize=${input.pageSize}`),
+    }),
+    defineCapability({
+      id: "gemini.get_model",
+      title: "Get a Gemini model",
+      description: "Read the limits and supported methods of one Gemini model.",
+      implementation: "gemini-api",
+      scopes: [],
+      input: z.object({ model: z.string().min(1) }),
+      run: async (_ctx, input) => geminiJson(`models/${encodeURIComponent(input.model)}`),
+    }),
+    defineCapability({
+      id: "gemini.list_files",
+      title: "List uploaded Gemini files",
+      description: "List files uploaded to the Gemini Files API for this API key.",
+      implementation: "gemini-api",
+      scopes: [],
+      input: z.object({ pageSize: z.number().int().min(1).max(100).default(50) }),
+      run: async (_ctx, input) => geminiJson(`files?pageSize=${input.pageSize}`),
+    }),
+    defineCapability({
+      id: "gemini.delete_file",
+      title: "Delete an uploaded Gemini file",
+      description: "Delete a file from the Gemini Files API. Files there also expire on their own after a set time.",
+      implementation: "gemini-api",
+      scopes: [],
+      mutating: true,
+      input: z.object({ name: z.string().regex(/^files\/[A-Za-z0-9_-]+$/, "Expected a name like files/abc123") }),
+      run: async (_ctx, input) => geminiJson(input.name, { method: "DELETE" }),
     }),
     unavailableCapability({
       id: "gemini.generate_video",
