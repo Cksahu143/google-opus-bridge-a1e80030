@@ -303,7 +303,15 @@ export async function runOperation(params: {
     init.body = JSON.stringify(body);
   }
 
-  const response = await fetch(url, init);
+  let response = await fetch(url, init);
+  if (response.status === 401 && spec.auth.type === "oauth2") {
+    const refreshed = await refreshOAuthTokens(tool.id, spec);
+    if (refreshed) {
+      headers["authorization"] = `Bearer ${refreshed}`;
+      secrets.push(refreshed);
+      response = await fetch(url, { ...init, headers });
+    }
+  }
   const text = (await response.text()).slice(0, MAX_RESPONSE_BYTES);
   let data: unknown = text;
   try {
@@ -328,4 +336,42 @@ async function requireSecret(toolId: string, name: string) {
 
 function joinPath(base: string, path: string) {
   return `${base.replace(/\/$/, "")}${path}`;
+}
+
+/**
+ * Refresh tokens are single use: each exchange returns a new refresh token,
+ * which replaces the old one. Returns the new access token, or null when no
+ * refresh is possible.
+ */
+async function refreshOAuthTokens(toolId: string, spec: ToolSpec): Promise<string | null> {
+  if (!spec.oauth) return null;
+  const refresh = await getSecret(toolId, "oauth_refresh_token");
+  const clientId = await getSecret(toolId, "oauth_client_id");
+  const clientSecret = await getSecret(toolId, "oauth_client_secret");
+  if (!refresh || !clientId || !clientSecret) return null;
+  const res = await fetch(spec.oauth.tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refresh,
+      client_id: clientId,
+      client_secret: clientSecret,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  const body = (await res.json().catch(() => null)) as { access_token?: string; refresh_token?: string } | null;
+  if (!res.ok || !body?.access_token) return null;
+  const owner = await ownerOf(toolId);
+  if (!owner) return null;
+  await putSecret(owner, toolId, "oauth_access_token", body.access_token);
+  if (body.refresh_token) await putSecret(owner, toolId, "oauth_refresh_token", body.refresh_token);
+  return body.access_token;
+}
+
+async function ownerOf(toolId: string): Promise<string | null> {
+  const client = await db();
+  const { data } = await client.from("custom_tools").select("user_id").eq("id", toolId).maybeSingle();
+  return (data as { user_id: string } | null)?.user_id ?? null;
 }

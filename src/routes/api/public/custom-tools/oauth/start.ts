@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { db, getSecret, loadTool, signPayload, verifyPayload } from "@/lib/nexus/custom-tools.server";
+import { createHash, randomBytes } from "node:crypto";
+
+import { db, getSecret, loadTool, putSecret, signPayload, verifyPayload } from "@/lib/nexus/custom-tools.server";
 
 /** Starts OAuth for a custom tool. The link is signed and expires in 15 minutes. */
 export const Route = createFileRoute("/api/public/custom-tools/oauth/start")({
@@ -31,6 +33,12 @@ export const Route = createFileRoute("/api/public/custom-tools/oauth/start")({
           authorize.searchParams.set("redirect_uri", `${url.origin}/api/public/custom-tools/oauth/callback`);
           authorize.searchParams.set("response_type", "code");
           authorize.searchParams.set("scope", tool.spec.oauth.scopes.join(" "));
+          // PKCE (S256). The verifier stays server-side in Vault; only the challenge is sent.
+          const verifier = randomBytes(48).toString("base64url");
+          const challenge = createHash("sha256").update(verifier).digest("base64url");
+          await putSecret(payload.userId, tool.id, "oauth_pkce_verifier", verifier);
+          authorize.searchParams.set("code_challenge", challenge);
+          authorize.searchParams.set("code_challenge_method", "S256");
           authorize.searchParams.set(
             "state",
             signPayload({ kind: "oauth_state", userId: payload.userId, toolId: tool.id, exp: Date.now() + 10 * 60_000 }),

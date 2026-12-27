@@ -32,6 +32,9 @@ export const Route = createFileRoute("/api/public/custom-tools/oauth/callback")(
           const clientSecret = await getSecret(tool.id, "oauth_client_secret");
           if (!clientId || !clientSecret) return page("Set the OAuth client id and secret first.", 409);
 
+          const verifier = await getSecret(tool.id, "oauth_pkce_verifier");
+          if (!verifier) return page("Connection expired. Start again.", 400);
+
           const res = await fetch(tool.spec.oauth.tokenUrl, {
             method: "POST",
             headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -41,6 +44,7 @@ export const Route = createFileRoute("/api/public/custom-tools/oauth/callback")(
               redirect_uri: `${url.origin}/api/public/custom-tools/oauth/callback`,
               client_id: clientId,
               client_secret: clientSecret,
+              code_verifier: verifier,
             }),
             redirect: "error",
             signal: AbortSignal.timeout(15_000),
