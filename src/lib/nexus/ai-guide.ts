@@ -13,16 +13,55 @@ export function guidedError(error: unknown, capabilityId: string): string {
   if (!entry) {
     return `${message}\n\nUnknown capability "${capabilityId}". Call list_capabilities to find the right id.\n\n${standingInstructions()}`;
   }
-  const fields = entry.inputs.length ? entry.inputs.join(", ") : "none";
   return [
     message,
     "",
     `Tool guide for ${capabilityId} (${entry.rw === "W" ? "write" : "read"}, status ${entry.status}, service ${entry.service}):`,
-    `Inputs: ${fields}.`,
     entry.description,
+    "Input schema (required fields are marked required):",
+    describeFields(entry.schema),
+    "Example input:",
+    JSON.stringify(entry.example, null, 2),
+    entry.scopes.length ? `Google scopes needed: ${entry.scopes.join(", ")}.` : "",
     "",
     standingInstructions(),
-  ].join("\n");
+  ]
+    .filter((line, i, all) => line !== "" || all[i - 1] !== "")
+    .join("\n");
+}
+
+type SchemaNode = {
+  type: string;
+  required?: boolean;
+  description?: string;
+  default?: unknown;
+  values?: unknown[];
+  of?: SchemaNode;
+  fields?: Record<string, SchemaNode>;
+};
+
+/** Renders the input schema as readable lines, one per field, nested where needed. */
+export function describeFields(node: unknown, indent = "  "): string {
+  const root = node as SchemaNode | undefined;
+  if (!root?.fields) return `${indent}(no fields)`;
+  const lines: string[] = [];
+  for (const [name, field] of Object.entries(root.fields)) {
+    const flags = [field.required ? "required" : "optional"];
+    if (field.default !== undefined) flags.push(`default ${JSON.stringify(field.default)}`);
+    if (field.values && field.type === "enum") flags.push(`one of ${field.values.map((v) => JSON.stringify(v)).join(", ")}`);
+    if (field.values && field.type === "literal") flags.push(`must be ${JSON.stringify(field.values[0])}`);
+    if (field.description) flags.push(field.description);
+    lines.push(`${indent}${name} (${field.type}, ${flags.join("; ")})`);
+    if (field.fields) lines.push(describeFields(field, indent + "  "));
+    if (field.type === "array" && field.of?.fields) lines.push(describeFields(field.of, indent + "  "));
+    if (field.type === "one of" && field.values) {
+      field.values.forEach((option, i) => {
+        lines.push(`${indent}  option ${i + 1}:`);
+        lines.push(describeFields(option, indent + "    "));
+      });
+    }
+  }
+  return lines.join("\n");
 }
 
 function standingInstructions(): string {

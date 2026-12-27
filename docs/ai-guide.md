@@ -427,3 +427,68 @@ R = read, W = write. Inputs are the field names from the catalog.
 | `daytona.download_file` | R | requires-configuration | sandboxId, path | Downloads a file's contents from a sandbox, base64-encoded — for pulling back results after running something. |
 | `daytona.delete_sandbox` | W | requires-configuration | sandboxId | Permanently delete a sandbox and its state. Sandboxes are not deleted automatically — clean up when a task is done. |
 
+
+## Custom tools: the complete spec format
+
+Use `custom_tools.create` to add a tool for any free public HTTP API. A tool is
+data, not code. The server runs it and never shows secrets to you.
+
+Every `custom_tools.create` input has these fields:
+
+- `slug` (required): 2 to 40 characters, lowercase letters, digits or underscores.
+- `title` (required): 1 to 120 characters.
+- `description` (optional): up to 600 characters.
+- `spec` (required):
+  - `baseUrl` (required): an `https://` URL with a public host. No IP addresses, no `localhost`, no credentials in the URL.
+  - `auth` (required), one of:
+    - `{"type": "none"}`
+    - `{"type": "bearer", "secret": "<secret_name>"}` sends `Authorization: Bearer <secret>`
+    - `{"type": "header", "header": "<Header-Name>", "secret": "<secret_name>"}`
+    - `{"type": "query", "param": "<param_name>", "secret": "<secret_name>"}`
+    - `{"type": "oauth2"}` uses the `oauth_access_token` secret after OAuth connects
+  - `operations` (required, 1 to 50 items). Each operation has:
+    - `name`: 2 to 40 characters, starts with a lowercase letter, lowercase letters, digits or underscores.
+    - `description`: 1 to 400 characters.
+    - `method`: `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.
+    - `path`: starts with `/`. Use `{name}` for path parameters. Do not use `..`, `//` or `@`.
+    - `params` (optional, up to 40): each has `name`, `in` (`path`, `query` or `body`), `required` (true or false) and `description`. Every `{name}` in the path needs a matching `path` param.
+  - `oauth` (optional): `authorizeUrl`, `tokenUrl` (both `https://`), `scopes` (list of strings). The app's client id and secret go in the secrets `oauth_client_id` and `oauth_client_secret`.
+  - `webhook` (optional): `{"enabled": true}`. Creates a webhook URL for the tool.
+  - `free` (required): `{"noPaidPlanRequired": true, "note": "<at least 10 characters on the free tier and its limits>"}`. Set `noPaidPlanRequired` to true only after you checked the vendor's pricing page. Do not create the tool if the API needs a paid plan.
+
+Example, a read-only tool for a public API that needs no key:
+
+```json
+{
+  "slug": "weather_forecast",
+  "title": "Weather forecast",
+  "description": "Current weather by latitude and longitude.",
+  "spec": {
+    "baseUrl": "https://api.open-meteo.com",
+    "auth": {"type": "none"},
+    "operations": [
+      {
+        "name": "forecast",
+        "description": "Current weather for a location.",
+        "method": "GET",
+        "path": "/v1/forecast",
+        "params": [
+          {"name": "latitude", "in": "query", "required": true, "description": "Latitude"},
+          {"name": "longitude", "in": "query", "required": true, "description": "Longitude"},
+          {"name": "current_weather", "in": "query", "required": false, "description": "Set true"}
+        ]
+      }
+    ],
+    "free": {"noPaidPlanRequired": true, "note": "Free for non-commercial use with no key; daily request limit applies."}
+  }
+}
+```
+
+Steps after creating a tool:
+
+1. If the tool needs a key, call `custom_tools.request_secret_link` with the tool `slug` and the secret `name`. Send the user the link. Never ask for a secret in chat.
+2. If the tool uses OAuth, call `custom_tools.oauth_start` and send the link. Make sure `oauth_client_id` and `oauth_client_secret` are set first.
+3. If the tool uses webhooks, call `custom_tools.webhook_info` for the URL, and `custom_tools.webhook_events` to read what arrived.
+4. Run an operation with `custom_tools.call`, giving `slug`, `operation` and `args` (an object keyed by param name).
+
+Known limits: OAuth access tokens do not refresh yet, so reconnect after they expire. Free APIs can still return 429 when a daily limit is reached.
