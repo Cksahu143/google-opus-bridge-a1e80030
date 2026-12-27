@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { getSecret, putSecret, verifyPayload } from "@/lib/nexus/custom-tools.server";
+import { consumeLink, peekLink, putSecret } from "@/lib/nexus/custom-tools.server";
 
 /**
- * One-time secret entry. The link is signed and expires in 15 minutes. The value
- * goes straight into Vault and is never echoed back or put in chat.
+ * One-time secret entry. The link works once and expires in 15 minutes. The
+ * value goes straight into Vault and is never echoed back or put in chat.
  */
 export const Route = createFileRoute("/api/public/custom-tools/secret")({
   server: {
@@ -12,22 +12,20 @@ export const Route = createFileRoute("/api/public/custom-tools/secret")({
       GET: async ({ request }) => {
         const token = new URL(request.url).searchParams.get("t") ?? "";
         try {
-          const payload = verifyPayload<{ kind: string; name: string }>(token);
-          if (payload.kind !== "secret") return page("Invalid link.", 400);
-          return form(token, payload.name);
+          const row = await peekLink(token, "secret");
+          return form(token, row.secret_name ?? "secret");
         } catch (error) {
           return page(message(error), 400);
         }
       },
       POST: async ({ request }) => {
-        const form = await request.formData();
-        const token = String(form.get("t") ?? "");
-        const value = String(form.get("value") ?? "").trim();
+        const body = await request.formData();
+        const token = String(body.get("t") ?? "");
+        const value = String(body.get("value") ?? "").trim();
         try {
-          const payload = verifyPayload<{ kind: string; userId: string; toolId: string; name: string }>(token);
-          if (payload.kind !== "secret") return page("Invalid link.", 400);
-          await putSecret(payload.userId, payload.toolId, payload.name, value);
-          return page(`Saved. The ${payload.name} secret is set. You can close this page.`, 200);
+          const row = await consumeLink(token, "secret");
+          await putSecret(row.user_id, row.tool_id, row.secret_name ?? "", value);
+          return page(`Saved. The ${escape(row.secret_name ?? "")} secret is set. You can close this page.`, 200);
         } catch (error) {
           return page(message(error), 400);
         }

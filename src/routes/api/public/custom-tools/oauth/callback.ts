@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { db, getSecret, loadTool, putSecret, verifyPayload } from "@/lib/nexus/custom-tools.server";
+import { consumeLink, db, getSecret, loadTool, putSecret } from "@/lib/nexus/custom-tools.server";
 
 /**
  * OAuth redirect target for custom tools. Exchanges the code server-side and
@@ -16,17 +16,16 @@ export const Route = createFileRoute("/api/public/custom-tools/oauth/callback")(
         const state = url.searchParams.get("state") ?? "";
         if (!code || !state) return page("Missing code or state.", 400);
         try {
-          const payload = verifyPayload<{ kind: string; userId: string; toolId: string }>(state);
-          if (payload.kind !== "oauth_state") return page("Invalid state.", 400);
+          const row = await consumeLink(state, "oauth_state");
           const client = await db();
           const { data, error } = await client
             .from("custom_tools")
             .select("slug")
-            .eq("id", payload.toolId)
-            .eq("user_id", payload.userId)
+            .eq("id", row.tool_id)
+            .eq("user_id", row.user_id)
             .maybeSingle();
           if (error || !data) return page("Tool not found.", 404);
-          const tool = await loadTool(payload.userId, (data as { slug: string }).slug);
+          const tool = await loadTool(row.user_id, (data as { slug: string }).slug);
           if (!tool.spec.oauth) return page("This tool has no OAuth configuration.", 400);
           const clientId = await getSecret(tool.id, "oauth_client_id");
           const clientSecret = await getSecret(tool.id, "oauth_client_secret");
@@ -51,8 +50,8 @@ export const Route = createFileRoute("/api/public/custom-tools/oauth/callback")(
           });
           const body = (await res.json().catch(() => null)) as { access_token?: string; refresh_token?: string } | null;
           if (!res.ok || !body?.access_token) return page("The token exchange failed. Try connecting again.", 502);
-          await putSecret(payload.userId, tool.id, "oauth_access_token", body.access_token);
-          if (body.refresh_token) await putSecret(payload.userId, tool.id, "oauth_refresh_token", body.refresh_token);
+          await putSecret(row.user_id, tool.id, "oauth_access_token", body.access_token);
+          if (body.refresh_token) await putSecret(row.user_id, tool.id, "oauth_refresh_token", body.refresh_token);
           return page("Connected. You can close this page.", 200);
         } catch (error) {
           return page(error instanceof Error ? error.message : "OAuth failed.", 400);

@@ -1,14 +1,13 @@
 // Account-scoped custom tools. A tool is a DECLARATIVE spec (no code). The
 // fixed engine below runs it: HTTPS only, one fixed host, templated paths,
 // secrets injected server-side and never returned to the caller.
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 
 import { NexusError } from "./errors";
 
 const MAX_RESPONSE_BYTES = 200_000;
 const REQUEST_TIMEOUT_MS = 15_000;
-const SECRET_LINK_TTL_MS = 15 * 60_000;
 
 const SLUG = /^[a-z0-9_]{2,40}$/;
 const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -118,36 +117,82 @@ export function slugOk(slug: string) {
   return SLUG.test(slug);
 }
 
-// ---- signed one-time links (secret entry, OAuth round trip) ---------------
+// ---- one-time links (database-backed, no signing key) ----------------------
 
-function signingKey(): string {
-  const key = process.env["SUPABASE_SERVICE_ROLE_KEY"];
-  if (!key) throw new NexusError("custom_tool_config", "Server signing key is not configured.", 503);
-  return key;
+export type LinkKind = "secret" | "oauth_start" | "oauth_state";
+
+const LINK_TTL_MS: Record<LinkKind, number> = {
+  secret: 15 * 60_000,
+  oauth_start: 15 * 60_000,
+  oauth_state: 10 * 60_000,
+};
+
+function hashToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
 }
 
-export function signPayload(payload: Record<string, unknown>): string {
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = createHmac("sha256", signingKey()).update(body).digest("base64url");
-  return `${body}.${sig}`;
+/** Creates a random one-time token. Only its hash is stored. */
+export async function createLink(params: {
+  kind: LinkKind;
+  userId: string;
+  toolId: string;
+  secretName?: string;
+}): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  const client = await db();
+  const { error } = await client.from("custom_tool_links").insert({
+    token_hash: hashToken(token),
+    kind: params.kind,
+    user_id: params.userId,
+    tool_id: params.toolId,
+    secret_name: params.secretName ?? null,
+    expires_at: new Date(Date.now() + LINK_TTL_MS[params.kind]).toISOString(),
+  });
+  if (error) throw new NexusError("custom_tool_db", error.message, 502);
+  return token;
 }
 
-export function verifyPayload<T extends Record<string, unknown>>(token: string): T {
-  const [body, sig] = token.split(".");
-  if (!body || !sig) throw bad("Invalid link.");
-  const expected = createHmac("sha256", signingKey()).update(body).digest("base64url");
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new NexusError("custom_tool_forbidden", "Link is not valid.", 403);
-  const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T & { exp: number };
-  if (typeof payload.exp !== "number" || Date.now() > payload.exp) {
-    throw new NexusError("custom_tool_expired", "This link has expired. Ask for a new one.", 410);
-  }
-  return payload;
+export interface LinkRow {
+  user_id: string;
+  tool_id: string;
+  secret_name: string | null;
 }
 
-export function secretLinkFor(baseUrl: string, userId: string, toolId: string, name: string) {
-  const token = signPayload({ kind: "secret", userId, toolId, name, exp: Date.now() + SECRET_LINK_TTL_MS });
+/** Checks a link without using it. */
+export async function peekLink(token: string, kind: LinkKind): Promise<LinkRow> {
+  const client = await db();
+  const { data, error } = await client
+    .from("custom_tool_links")
+    .select("user_id, tool_id, secret_name")
+    .eq("token_hash", hashToken(token))
+    .eq("kind", kind)
+    .is("used_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (error) throw new NexusError("custom_tool_db", error.message, 502);
+  if (!data) throw new NexusError("custom_tool_expired", "This link has expired or was already used. Ask for a new one.", 410);
+  return data as LinkRow;
+}
+
+/** Uses a link exactly once. Concurrent or repeated use fails. */
+export async function consumeLink(token: string, kind: LinkKind): Promise<LinkRow> {
+  const client = await db();
+  const { data, error } = await client
+    .from("custom_tool_links")
+    .update({ used_at: new Date().toISOString() })
+    .eq("token_hash", hashToken(token))
+    .eq("kind", kind)
+    .is("used_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .select("user_id, tool_id, secret_name")
+    .maybeSingle();
+  if (error) throw new NexusError("custom_tool_db", error.message, 502);
+  if (!data) throw new NexusError("custom_tool_expired", "This link has expired or was already used. Ask for a new one.", 410);
+  return data as LinkRow;
+}
+
+export async function secretLinkFor(baseUrl: string, userId: string, toolId: string, name: string) {
+  const token = await createLink({ kind: "secret", userId, toolId, secretName: name });
   return `${baseUrl}/api/public/custom-tools/secret?t=${encodeURIComponent(token)}`;
 }
 
@@ -198,19 +243,9 @@ export async function putSecret(userId: string, toolId: string, name: string, va
 
 // ---- OAuth -----------------------------------------------------------------
 
-export function oauthStartUrl(baseUrl: string, userId: string, toolId: string) {
-  const token = signPayload({
-    kind: "oauth",
-    userId,
-    toolId,
-    nonce: randomBytes(12).toString("hex"),
-    exp: Date.now() + SECRET_LINK_TTL_MS,
-  });
+export async function oauthStartUrl(baseUrl: string, userId: string, toolId: string) {
+  const token = await createLink({ kind: "oauth_start", userId, toolId });
   return `${baseUrl}/api/public/custom-tools/oauth/start?t=${encodeURIComponent(token)}`;
-}
-
-export function oauthCallbackUrl(baseUrl: string) {
-  return `${baseUrl}/api/public/custom-tools/oauth/callback`;
 }
 
 // ---- webhooks --------------------------------------------------------------

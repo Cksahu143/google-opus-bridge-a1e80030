@@ -159,7 +159,7 @@ export const customToolsAdapter = defineAdapter({
       input: z.object({ slug: z.string().min(2).max(40), name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/) }),
       run: async (ctx, input) => {
         const tool = await loadTool(ctx.userId, input.slug);
-        return { link: secretLinkFor(origin(), ctx.userId, tool.id, input.name), expiresInMinutes: 15 };
+        return { link: await secretLinkFor(origin(), ctx.userId, tool.id, input.name), expiresInMinutes: 15 };
       },
     }),
     defineCapability({
@@ -172,7 +172,7 @@ export const customToolsAdapter = defineAdapter({
       run: async (ctx, input) => {
         const tool = await loadTool(ctx.userId, input.slug);
         if (!tool.spec.oauth) throw new NexusError("custom_tool_invalid", "This tool has no OAuth configuration.", 400);
-        return { link: oauthStartUrl(origin(), ctx.userId, tool.id), expiresInMinutes: 15 };
+        return { link: await oauthStartUrl(origin(), ctx.userId, tool.id), expiresInMinutes: 15 };
       },
     }),
     defineCapability({
