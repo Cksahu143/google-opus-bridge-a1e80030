@@ -10,7 +10,7 @@ import { nexusStatus } from "@/lib/nexus/dashboard.server";
 import { runCapability } from "@/lib/nexus/router.server";
 import { userForStaticMcpToken } from "@/lib/nexus/custom-tools.server";
 
-const PRODUCTION_ORIGIN = "https://google-opus-bridge-a1e80030.vercel.app";
+const PRODUCTION_ORIGIN = "https://google-opus-bridge.lovable.app";
 const RESOURCE_URL = `${PRODUCTION_ORIGIN}/mcp`;
 
 function textResult(payload: unknown) {

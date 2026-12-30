@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-const RESOURCE_URL = "https://google-opus-bridge-a1e80030.vercel.app/mcp";
+const RESOURCE_URL = "https://google-opus-bridge.lovable.app/mcp";
 const AUTHORIZATION_SERVER = "https://bjamfhlopmawtnzwwicu.supabase.co/auth/v1";
 
 export const Route = createFileRoute("/.well-known/oauth-protected-resource")({
