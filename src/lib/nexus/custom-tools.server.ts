@@ -422,3 +422,19 @@ async function ownerOf(toolId: string): Promise<string | null> {
   const { data } = await client.from("custom_tools").select("user_id").eq("id", toolId).maybeSingle();
   return (data as { user_id: string } | null)?.user_id ?? null;
 }
+
+// Static token for CLI harnesses (e.g. opencode on a server). The token is stored
+// as the secret `nexus_mcp_token` on the account's Vercel tool, so the server needs
+// no environment variables. Returns the owning user id when the token matches.
+const MCP_TOKEN_OWNER_ID = "58bddb99-338b-45a7-9a19-9eca0ac6ce0f";
+const MCP_TOKEN_TOOL_SLUG = "vercel_account_control";
+
+export async function userForStaticMcpToken(presented: string): Promise<string | null> {
+  const tool = await loadTool(MCP_TOKEN_OWNER_ID, MCP_TOKEN_TOOL_SLUG).catch(() => null);
+  if (!tool) return null;
+  const stored = await getSecret(tool.id, "nexus_mcp_token");
+  if (!stored || stored.length !== presented.length) return null;
+  let diff = 0;
+  for (let i = 0; i < stored.length; i++) diff |= stored.charCodeAt(i) ^ presented.charCodeAt(i);
+  return diff === 0 ? MCP_TOKEN_OWNER_ID : null;
+}
