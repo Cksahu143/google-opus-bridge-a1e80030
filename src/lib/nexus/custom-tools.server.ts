@@ -28,12 +28,17 @@ export const AuthSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("oauth2") }),
 ]);
 
-const ParamSchema = z.object({
-  name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
-  in: z.enum(["path", "query", "body"]),
-  required: z.boolean().default(false),
-  description: z.string().max(300).default(""),
-});
+const ParamSchema = z
+  .object({
+    name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
+    in: z.enum(["path", "query", "body", "secret"]),
+    required: z.boolean().default(false),
+    description: z.string().max(300).default(""),
+    // For in: "secret", the name of a stored secret. Its value is sent in the
+    // body under `name` and is never taken from the model's arguments.
+    secret: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
+  })
+  .refine((p) => p.in !== "secret" || !!p.secret, { message: "in: secret needs a secret name" });
 
 const OperationSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/),
@@ -294,6 +299,13 @@ export async function runOperation(params: {
   const body: Record<string, unknown> = {};
 
   for (const p of op.params) {
+    if (p.in === "secret") {
+      const stored = await requireSecret(tool.id, p.secret as string);
+      secrets.push(stored);
+      body[p.name] = stored;
+      used.push(p.secret as string);
+      continue;
+    }
     const value = params.args[p.name];
     if (value === undefined || value === null) {
       if (p.required) throw bad(`Missing required argument ${p.name}.`);
