@@ -16,9 +16,27 @@ function textResult(payload: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
 }
 
+// Constant-time string comparison, so the static token can't be guessed by timing.
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 async function authenticateRequest(request: Request): Promise<string> {
   const authorization = request.headers.get("authorization");
   const match = authorization?.match(/^Bearer\s+(.+)$/i);
+
+  // CLI harnesses (e.g. opencode on a server) can't run a browser sign-in, so they
+  // use a long-lived token set as NEXUS_MCP_TOKEN, acting as NEXUS_MCP_USER_ID.
+  const staticToken = process.env["NEXUS_MCP_TOKEN"]?.trim();
+  const staticUser = process.env["NEXUS_MCP_USER_ID"]?.trim();
+  const presented = match?.[1];
+  if (presented && staticToken && staticUser && safeEqual(presented, staticToken)) {
+    return staticUser;
+  }
+
   if (!match) {
     throw new Response("Unauthorized", {
       status: 401,
